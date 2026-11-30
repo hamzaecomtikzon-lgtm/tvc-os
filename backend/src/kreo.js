@@ -15,6 +15,7 @@
  *   POST /api/kreo/dm                     send a test DM { guildId, userId, text, title?, buttonLabel?, buttonUrl? }
  *   GET  /api/kreo/conversations          one row per person KREO has talked to
  *   GET  /api/kreo/conversations/<userId> that person's messages, oldest first
+ *   POST /api/kreo/conversations/<userId>/reply  answer someone already in the inbox { text }
  *   POST /api/kreo/connection             { action: "connect" | "disconnect" | "restart" }
  */
 import { createDiscord, DiscordError } from "./discord.js";
@@ -216,6 +217,56 @@ async function sendTest(user, body) {
   }
 }
 
+/**
+ * The inbox list, with the creator's picture and TikTok when they're in the KREO creator database.
+ * Prepared on first use: the kreo_creators table is created by creators.js after this module loads.
+ */
+let peopleQ = null;
+function peopleQuery() {
+  if (peopleQ) return peopleQ;
+  try {
+    peopleQ = sql.prepare(`SELECT m.user_id, m.user_name, m.direction, m.content, m.title, m.status, m.created_at,
+        (SELECT COUNT(*) FROM kreo_messages c WHERE c.user_id = m.user_id) AS total,
+        (SELECT COUNT(*) FROM kreo_messages c WHERE c.user_id = m.user_id AND c.direction = 'in') AS replies,
+        k.discord_name AS c_name, k.discord_user AS c_user, k.avatar AS c_avatar, k.tiktok AS c_tiktok, k.status AS c_status
+      FROM kreo_messages m LEFT JOIN kreo_creators k ON k.id = m.user_id
+      WHERE m.id IN (SELECT MAX(id) FROM kreo_messages GROUP BY user_id) ORDER BY m.id DESC LIMIT 300`);
+  } catch {
+    return q.people; // no creator table (shouldn't happen once creators.js is loaded)
+  }
+  return peopleQ;
+}
+
+/**
+ * Answer someone already in KREO's inbox: no user id or server needed again. Uses the DM channel
+ * from earlier messages (Discord still only delivers while they share a server with KREO).
+ */
+async function reply(user, userId, body) {
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!text) throw fail(400, "Write a message first.", "bad_request", "text");
+  if (text.length > 2000) throw fail(400, "Keep it under 2,000 characters.", "bad_request", "text");
+  const history = q.history.all(userId, 50);
+  if (!history.length) throw fail(404, "There’s no conversation with this person yet. Start one with New message.", "not_found");
+  const mine = (recent.get(user.email) || []).filter((t) => Date.now() - t < WINDOW);
+  if (mine.length >= LIMIT * 3) throw fail(429, "That’s a lot of messages in 10 minutes. Wait a few minutes before sending more.", "rate_limited");
+  mine.push(Date.now());
+  recent.set(user.email, mine);
+  const name = history.find((h) => h.user_name)?.user_name || "";
+  const guildId = history.find((h) => h.guild_id)?.guild_id || null;
+  let channelId = history.find((h) => h.channel_id)?.channel_id || null;
+  try {
+    if (!channelId) channelId = (await kreo.call("POST", "/users/@me/channels", { recipient_id: userId })).id;
+    const msg = await kreo.call("POST", `/channels/${channelId}/messages`, { content: text, allowed_mentions: { parse: [] } });
+    const id = recordKreo({ userId, name, channelId, guildId, text, messageId: msg.id, sentBy: user.email });
+    return { ok: true, message: row(q.history.all(userId, 1)[0]) || { id, direction: "out", text, status: "sent", at: new Date().toISOString() } };
+  } catch (e) {
+    if (!(e instanceof DiscordError)) throw e;
+    const error = why(e);
+    recordKreo({ userId, name, channelId, guildId, text, status: "failed", error, sentBy: user.email });
+    return { ok: false, result: error };
+  }
+}
+
 /* ---------- for each company: add KREO to their own server ---------- */
 const inGuildCache = new Map(); // guildId → { at, value }
 
@@ -264,10 +315,21 @@ export async function kreoRoute({ p, m, user, readJson }) {
     return sendTest(user, await readJson());
   }
   if (p === "/api/kreo/conversations" && m === "GET") {
-    return { conversations: q.people.all().map((r) => ({ userId: r.user_id, name: r.user_name, last: { direction: r.direction, text: r.title || r.content, status: r.status, at: r.created_at }, total: r.total, replies: r.replies })) };
+    return {
+      conversations: peopleQuery().all().map((r) => ({
+        userId: r.user_id, name: r.c_name || r.user_name, user: r.c_user || null, avatar: r.c_avatar || null, tiktok: r.c_tiktok || null, creatorStatus: r.c_status || null,
+        last: { direction: r.direction, text: r.title || r.content, status: r.status, at: r.created_at }, total: r.total, replies: r.replies,
+        needsReply: r.direction === "in",
+      })),
+    };
   }
   const conv = /^\/api\/kreo\/conversations\/(\d{17,20})$/.exec(p);
   if (conv && m === "GET") return { messages: q.history.all(conv[1], 200).reverse().map(row) };
+  const rep = /^\/api\/kreo\/conversations\/(\d{17,20})\/reply$/.exec(p);
+  if (rep && m === "POST") {
+    if (!kreo.configured()) throw fail(503, "The KREO bot token isn’t set.", "not_configured");
+    return reply(user, rep[1], await readJson());
+  }
   if (p === "/api/kreo/connection" && m === "POST") {
     const { action } = await readJson();
     if (action === "disconnect") kreoGateway.stop();
