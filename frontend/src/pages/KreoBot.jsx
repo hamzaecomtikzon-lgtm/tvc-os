@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
-import { Empty, Ico, PageHead, Skel } from "../components/ui.jsx";
+import { Empty, Ico, PageHead, Skel, Tabs } from "../components/ui.jsx";
 import { CreatorDatabase, InviteCreators } from "../components/KreoCreators.jsx";
 
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -12,7 +12,7 @@ const ID_RE = /^\d{17,20}$/;
  * its own Discord application, token, identity, connection and DM history.
  */
 export default function KreoBot() {
-  const { conn } = useApp();
+  const { conn, view, setView } = useApp();
   const [st, setSt] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
@@ -48,62 +48,103 @@ export default function KreoBot() {
   const g = st.gateway;
   const state = !st.configured ? ["line", "Not set up"] : st.error && !st.bot ? ["rose", "Token rejected"] : g.connected ? ["good", "Online"] : g.off ? ["line", "Live connection off"] : g.running ? ["line", "Connecting…"] : ["rose", "Disconnected"];
 
+  const ready = st.configured && st.bot;
+  const hasServers = ready && st.guilds.length > 0;
+  const tab = KB_TABS.some(([k]) => k === view.kb) ? view.kb : "overview";
+  const go = (kb) => setView({ kb });
+  const membersOn = Boolean(st.intents?.members && g.members);
+  const noServer = <Empty title="KREO isn’t in a server yet">Use <b>Add KREO to a server</b> at the top and pick your testing server first.</Empty>;
+
   return (
     <>
-      <PageHead title="KREO bot" desc="The platform’s own Discord bot. It runs separately from each brand’s community bot: its own identity, connection and DMs." />
+      <PageHead title="KREO bot" desc="The platform’s own Discord bot, separate from each brand’s bot. Invite creators, manage the creator database and message people from KREO." />
       <div className="kb">
-        <section className="card2">
-          <div className="kb-id">
-            <div className="kb-av">{st.bot?.avatar ? <img src={st.bot.avatar} alt="" /> : <b>K</b>}</div>
-            <div style={{ minWidth: 0 }}>
-              <h3>{st.bot?.name || "KREO"} {st.bot && <span className="pill">APP</span>}</h3>
-              <span className="muted">{st.bot ? `Bot id ${st.bot.id}` : "No bot token yet"}</span>
-            </div>
-            <span className={"pill " + state[0]} style={{ marginLeft: "auto" }}>{state[0] === "good" && <i className="dot-ok" />}{state[1]}</span>
+        {/* Always visible: who KREO is, whether it's online, and the connection controls. */}
+        <section className="card2 kb-bar">
+          <div className="kb-av">{st.bot?.avatar ? <img src={st.bot.avatar} alt="" /> : <b>K</b>}</div>
+          <div className="kb-who">
+            <h3>{st.bot?.name || "KREO"} {st.bot && <span className="pill">APP</span>}</h3>
+            <span className="muted">{st.bot ? `Bot id ${st.bot.id}` : "No bot token yet"}</span>
           </div>
-          {st.error && <p className="kb-err">{st.error}</p>}
-          {!st.configured ? <Setup /> : (
-            <>
-              <div className="kb-facts">
-                <div><span>Live events</span><b>{g.connected ? `Connected${g.since ? " since " + when(g.since) : ""}` : g.error || (g.off ? "Off (KREO_DISCORD_GATEWAY=off)" : "Not connected")}</b></div>
-                <div><span>Server Members intent</span><b>{st.intents?.members ? "On" : "Off: pick members by user id"}</b></div>
-                <div><span>Servers</span><b>{st.guilds.length}</b></div>
-              </div>
-              <div className="kb-row">
-                {st.inviteUrl && <a className="btn primary sm" href={st.inviteUrl} target="_blank" rel="noreferrer"><Ico name="plus" />Add KREO to a server</a>}
-                {g.connected || g.running
-                  ? <button className="btn sm" type="button" disabled={!!busy} onClick={() => act("disconnect")}>{busy === "disconnect" ? "Disconnecting…" : "Disconnect"}</button>
-                  : <button className="btn sm" type="button" disabled={!!busy || g.off} onClick={() => act("connect")}><Ico name="plug" />{busy === "connect" ? "Connecting…" : "Connect"}</button>}
-                <button className="btn sm ghost" type="button" disabled={!!busy || g.off} onClick={() => act("restart")}><Ico name="redo" />{busy === "restart" ? "Restarting…" : "Restart"}</button>
-                <button className="btn sm ghost" type="button" onClick={load}>Refresh</button>
-              </div>
-              <small className="muted">Connecting, disconnecting or restarting KREO doesn’t affect the brand bots. The invite asks only for View Channels, Send Messages, Embed Links and Read Message History (permissions {st.permissions}): KREO talks in DMs and can’t change a server.</small>
-            </>
+          <span className={"pill " + state[0]}>{state[0] === "good" && <i className="dot-ok" />}{state[1]}</span>
+          {ready && (
+            <div className="kb-bar-acts">
+              {st.inviteUrl && <a className="btn primary sm" href={st.inviteUrl} target="_blank" rel="noreferrer"><Ico name="plus" />Add KREO to a server</a>}
+              {g.connected || g.running
+                ? <button className="btn sm" type="button" disabled={!!busy} onClick={() => act("disconnect")}>{busy === "disconnect" ? "Disconnecting…" : "Disconnect"}</button>
+                : <button className="btn sm" type="button" disabled={!!busy || g.off} onClick={() => act("connect")}><Ico name="plug" />{busy === "connect" ? "Connecting…" : "Connect"}</button>}
+              <button className="iconbtn" type="button" title="Restart" aria-label="Restart" disabled={!!busy || g.off} onClick={() => act("restart")}><Ico name="redo" /></button>
+            </div>
           )}
+          {st.error && <p className="kb-err">{st.error}</p>}
         </section>
 
-        {st.configured && st.bot && (
-          <section className="card2">
-            <div className="h"><h3>Servers</h3><p>Discord servers KREO has joined. It can DM people who share one of these servers with it.</p></div>
-            {st.guilds.length ? (
-              <ul className="kb-guilds">
-                {st.guilds.map((x) => (
-                  <li key={x.id}>
-                    <span className="kb-gi">{x.icon ? <img src={x.icon} alt="" /> : x.name.slice(0, 2).toUpperCase()}</span>
-                    <div><b>{x.name}</b><span>{x.members != null ? `${x.members} members · ` : ""}{x.id}</span></div>
-                  </li>
-                ))}
-              </ul>
-            ) : <Empty title="Not in any server yet">Use “Add KREO to a server” above and pick your testing server.</Empty>}
-          </section>
+        {!st.configured ? <section className="card2"><Setup /></section> : (
+          <>
+            <Tabs value={tab} onChange={go} tabs={KB_TABS.map(([k, label, icon]) => [k, <><Ico name={icon} />{label}</>])} />
+
+            {tab === "overview" && (
+              <div className="kb-grid">
+                <section className="card2">
+                  <div className="h"><h3>Status</h3><p>Connecting, disconnecting or restarting KREO never affects the brand bots.</p></div>
+                  <div className="kb-facts">
+                    <div><span>Live events</span><b>{g.connected ? `Connected${g.since ? " since " + when(g.since) : ""}` : g.error || (g.off ? "Off (KREO_DISCORD_GATEWAY=off)" : "Not connected")}</b></div>
+                    <div><span>Server Members intent</span><b>{membersOn ? "On" : "Off"}</b></div>
+                    <div><span>Servers</span><b>{st.guilds.length}</b></div>
+                  </div>
+                  <ul className="kb-checks">
+                    <Check ok={st.guilds.length > 0} title="In at least one server" fix="Use “Add KREO to a server” at the top." />
+                    <Check ok={membersOn} title="Server Members Intent on" fix="Needed to pick members from a list and to invite new members automatically. Turn it on in the Discord Developer Portal (KREO app → Bot), then press Restart." />
+                    <Check ok={g.connected} title="Live connection" fix="Needed for replies, “join” messages and auto-invites. Press Connect at the top." />
+                  </ul>
+                  <small className="muted">The invite asks only for View Channels, Send Messages, Embed Links and Read Message History (permissions {st.permissions}): KREO talks in DMs and can’t change a server.</small>
+                </section>
+                <section className="card2">
+                  <div className="h"><h3>Servers</h3><p>KREO can DM people who share one of these servers with it.</p></div>
+                  {st.guilds.length ? (
+                    <ul className="kb-guilds">
+                      {st.guilds.map((x) => (
+                        <li key={x.id}>
+                          <span className="kb-gi">{x.icon ? <img src={x.icon} alt="" /> : x.name.slice(0, 2).toUpperCase()}</span>
+                          <div><b>{x.name}</b><span>{x.members != null ? `${x.members} members · ` : ""}{x.id}</span></div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <Empty title="Not in any server yet">Use “Add KREO to a server” at the top and pick your testing server.</Empty>}
+                </section>
+                <section className="card2 kb-jump">
+                  <div className="h"><h3>What do you want to do?</h3></div>
+                  {KB_TABS.filter(([k]) => k !== "overview").map(([k, label, icon, about]) => (
+                    <button key={k} type="button" onClick={() => go(k)}><Ico name={icon} /><span><b>{label}</b><small>{about}</small></span><Ico name="chevRight" /></button>
+                  ))}
+                </section>
+              </div>
+            )}
+
+            {tab === "creators" && <CreatorDatabase reloadKey={sentAt} />}
+            {tab === "invite" && (hasServers ? <InviteCreators guilds={st.guilds} membersIntent={membersOn} onSent={() => { setSentAt(Date.now()); }} /> : noServer)}
+            {tab === "messages" && (hasServers ? <TestDm guilds={st.guilds} botName={st.bot.name} botAvatar={st.bot.avatar} /> : noServer)}
+          </>
         )}
-
-        {st.configured && st.bot && st.guilds.length > 0 && <InviteCreators guilds={st.guilds} membersIntent={st.intents?.members && st.gateway?.members} onSent={() => setSentAt(Date.now())} />}
-        <CreatorDatabase reloadKey={sentAt} />
-
-        {st.configured && st.bot && st.guilds.length > 0 && <TestDm guilds={st.guilds} botName={st.bot.name} botAvatar={st.bot.avatar} />}
       </div>
     </>
+  );
+}
+
+/** Tabs of the KREO bot page: [key, label, icon, what it's for]. */
+export const KB_TABS = [
+  ["overview", "Overview", "home", "Status, servers and setup checks"],
+  ["creators", "Creator database", "users", "Everyone who joined or was invited, with level and GMV"],
+  ["invite", "Invite creators", "send", "Send the Join KREO button, and turn auto-invite on or off"],
+  ["messages", "Messages", "chat", "Send a test DM from KREO and read replies"],
+];
+
+function Check({ ok, title, fix }) {
+  return (
+    <li className={ok ? "ok" : ""}>
+      <span className="kb-ck"><Ico name={ok ? "check" : "x"} /></span>
+      <span><b>{title}</b>{!ok && <small>{fix}</small>}</span>
+    </li>
   );
 }
 

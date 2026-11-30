@@ -5,7 +5,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
-import { Empty, Ico, Skel } from "./ui.jsx";
+import { Empty, Ico, Pop, Skel } from "./ui.jsx";
+
+const PER_PAGE = 25;
 import { LEVELS, LevelPill } from "../lib/levels.jsx";
 
 const usd = (n) => (n == null ? "–" : "$" + (n >= 10_000 ? Math.round(n).toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 })));
@@ -124,6 +126,8 @@ export function CreatorDatabase({ reloadKey }) {
   const [data, setData] = useState(null);
   const [f, setF] = useState({ q: "", niche: "", level: "", show: "all" });
   const [busy, setBusy] = useState("");
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [f]);
 
   const load = useCallback(async () => {
     const s = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
@@ -145,6 +149,8 @@ export function CreatorDatabase({ reloadKey }) {
   const remove = (c) => confirm(`Delete ${c.discordName || c.id} from the KREO database?`) && run("d" + c.id, () => api("DELETE", `/kreo/creators/${c.id}`));
 
   if (!data) return <section className="card2"><Skel n={3} /></section>;
+  const pages = Math.max(1, Math.ceil(data.creators.length / PER_PAGE));
+  const pg = Math.min(page, pages);
   const k = data.counts;
   return (
     <section className="card2">
@@ -160,6 +166,15 @@ export function CreatorDatabase({ reloadKey }) {
         <select className="input" value={f.niche} onChange={(e) => setF({ ...f, niche: e.target.value })} aria-label="Niche"><option value="">All niches</option>{data.niches.map((n) => <option key={n}>{n}</option>)}</select>
         <select className="input" value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })} aria-label="Level"><option value="">All levels</option>{LEVELS.map((l) => <option key={l.level} value={l.level}>L{l.level} {l.badge} ({l.range})</option>)}</select>
         <select className="input" value={f.show} onChange={(e) => setF({ ...f, show: e.target.value })} aria-label="Show"><option value="all">Real + sample</option><option value="real">Real only</option><option value="sample">Sample only</option></select>
+        <Pop className="pop kcr-samples" button={(toggle) => <button className="btn sm" type="button" disabled={!!busy} onClick={toggle}>{busy === "samples" ? "Working…" : <>Sample data <Ico name="chev" /></>}</button>}>
+          {(close) => (
+            <>
+              <p className="kcr-sample-note">Samples are made up, labelled “Sample”, and can never be messaged. They’re there so search has something to find while real creators join.</p>
+              <button className="pi" type="button" onClick={() => { close(); samples(true); }}><Ico name="plus" />{k.samples ? "Reload 50 sample creators" : "Add 50 sample creators"}</button>
+              {k.samples > 0 && <button className="pi" type="button" onClick={() => { close(); samples(false); }}><Ico name="x" />Remove all {k.samples} sample creators</button>}
+            </>
+          )}
+        </Pop>
       </div>
       {!data.creators.length ? (
         <Empty title={data.total === 0 && !f.q && !f.niche && !f.level ? "No creators yet" : "No one matches"}>
@@ -169,7 +184,7 @@ export function CreatorDatabase({ reloadKey }) {
         <div className="tblwrap"><table className="tbl kcr-tbl">
           <thead><tr><th>Creator</th><th>TikTok</th><th>Niche</th><th>Country</th><th>Level</th><th className="r">GMV 30d</th><th className="r">Sales</th><th>Status</th><th>From</th><th>Joined</th><th aria-label="Actions" /></tr></thead>
           <tbody>
-            {data.creators.map((c) => (
+            {data.creators.slice((pg - 1) * PER_PAGE, pg * PER_PAGE).map((c) => (
               <tr key={c.id}>
                 <td><div className="kcr-who"><span className="kb-pa">{c.avatar ? <img src={c.avatar} alt="" /> : (c.discordName || "?").slice(0, 1).toUpperCase()}</span><span><b>{c.discordName || c.id}</b><small>{c.sample ? "Sample, can’t be messaged" : "@" + c.discordUser}</small></span></div></td>
                 <td>{c.tiktok ? <a href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer">@{c.tiktok}</a> : "–"}</td>
@@ -190,11 +205,14 @@ export function CreatorDatabase({ reloadKey }) {
           </tbody>
         </table></div>
       )}
-      <div className="kb-row">
-        <button className="btn sm" type="button" disabled={!!busy} onClick={() => samples(true)}><Ico name="plus" />{busy === "samples" ? "Working…" : k.samples ? "Reload 50 sample creators" : "Add 50 sample creators"}</button>
-        {k.samples > 0 && <button className="btn sm ghost" type="button" disabled={!!busy} onClick={() => samples(false)}>Remove all sample creators</button>}
-        <small className="muted">Samples are made up, labelled “Sample”, and can never be messaged. They’re there so search has something to find while real creators join.</small>
-      </div>
+      {pages > 1 && (
+        <div className="kcr-pager">
+          <span className="muted">{(pg - 1) * PER_PAGE + 1}–{Math.min(pg * PER_PAGE, data.creators.length)} of {data.creators.length}</span>
+          <button className="btn sm ghost" type="button" disabled={pg <= 1} onClick={() => setPage(pg - 1)}>Previous</button>
+          <span className="kcr-pnum">Page {pg} of {pages}</span>
+          <button className="btn sm ghost" type="button" disabled={pg >= pages} onClick={() => setPage(pg + 1)}>Next</button>
+        </div>
+      )}
       {!data.appUrl && <small className="muted">The Join button links to this app’s address. It’s remembered the first time you send an invite from here; set KREO_APP_URL on the backend to fix it explicitly.</small>}
     </section>
   );

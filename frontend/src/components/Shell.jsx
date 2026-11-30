@@ -41,6 +41,7 @@ SECTION["automation-builder"] = "Community";
 
 const SETTINGS_TABS = { workspace: "Workspace", bot: "Bot & server", channels: "Channels", crm: "CRM & data", team: "Team", notifications: "Notifications", billing: "Plan & billing" };
 const OB_TABS = { inbox: "Inbox", questions: "Questions", responses: "Responses" };
+const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages" };
 const AP_TABS = { pending: "Waiting on you", posted: "Posted", rejected: "Rejected" };
 
 /** One or two sentences per page for the help menu. */
@@ -126,6 +127,7 @@ function crumbsFor(tab, view, brand) {
   }
   if (tab === "workspace") out.push({ label: SETTINGS_TABS[view.set || "workspace"] || "Workspace" });
   if (tab === "onboarding") out.push({ label: OB_TABS[view.ob || "inbox"] || "Inbox" });
+  if (tab === "kreo-bot") out.push({ label: KB_LABELS[view.kb || "overview"] || "Overview" });
   if (tab === "approvals") out.push({ label: AP_TABS[view.ap || "pending"] || "Waiting on you" });
   return out;
 }
@@ -162,7 +164,8 @@ function QuickFind({ onClose }) {
     const t = q.trim().toLowerCase();
     const pages = NAV.flatMap((s) => s.items.filter(([, , , show]) => !show || show(app)).map(([k, label, icon]) => ({ key: k, label, icon, hint: s.label || "", run: () => go(k) })));
     const settings = Object.entries(SETTINGS_TABS).map(([set, label]) => ({ key: "set-" + set, label: label, icon: "gear", hint: "Settings", run: () => go("workspace", { set }) }));
-    const all = [...pages, ...settings].filter((x) => !t || x.label.toLowerCase().includes(t) || x.hint.toLowerCase().includes(t));
+    const kreoTabs = app.conn.platformAdmin ? Object.entries(KB_LABELS).filter(([k]) => k !== "overview").map(([kb, label]) => ({ key: "kb-" + kb, label, icon: "server", hint: "KREO bot", run: () => go("kreo-bot", { kb }) })) : [];
+    const all = [...pages, ...settings, ...kreoTabs].filter((x) => !t || x.label.toLowerCase().includes(t) || x.hint.toLowerCase().includes(t));
     const finds = q.trim() ? [
       { key: "find-cs", label: `Find creators: “${q.trim()}”`, icon: "spark", hint: "Creator search (AI)", run: () => go("creator-search", { csq: q.trim() }) },
       { key: "find-an", label: `Search your creators for “${q.trim()}”`, icon: "users", hint: "Analytics → Creators", run: () => go("analytics", { an: "community", ct: "creators", q: q.trim() }) },
