@@ -343,6 +343,7 @@ export const ai = {
       "minFollowers / maxFollowers: TikTok followers. minGmv / maxGmv: 30-day GMV in US dollars. \"10k\" = 10000, \"1.5M\" = 1500000.",
       "text: leftover words to match against handles or names (usually empty).",
       "sort: gmv (default), followers, level or newest.",
+      "content: a short phrase for a TikTok video search describing what the creators' videos show, e.g. \"skincare routine in bathroom\", \"supplement reviews\", \"home gym workout\". Topic and look only: never levels, numbers, GMV, followers or countries. Empty if the request names no topic.",
       "summary: one short sentence describing what you searched for, e.g. \"L1–L2 health creators in the US with 10k+ followers\".",
     ].join("\n\n");
     const int = { type: "integer" };
@@ -362,6 +363,7 @@ export const ai = {
             minFollowers: int, maxFollowers: int, minGmv: int, maxGmv: int,
             text: str,
             sort: { type: "string", enum: ["gmv", "followers", "level", "newest"] },
+            content: str,
             summary: str,
           }),
         },

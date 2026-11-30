@@ -126,6 +126,18 @@ export function parseRules(query) {
   return out;
 }
 
+/** What the creators' videos are about, for TikTok's video search: the request minus levels, numbers and places. */
+export function contentPhrase(query) {
+  let q = ` ${String(query || "")} `;
+  q = q.replace(/\b(?:l|lv|lvl|level)\s*[0-7]\s*(?:(?:-|–|to)\s*(?:l|lv|lvl|level)?\s*[0-7]|\+)?/gi, " ");
+  for (const l of LEVELS) q = q.replace(new RegExp(`\\b${l.badge}\\b`, "gi"), " ");
+  q = q.replace(/(over|above|more than|at least|min(?:imum)?|under|below|less than|max(?:imum)?|up to|at most|[<>])?\s*\$?\s*\d[\d.,]*\s*(k|m)?\s*\+?\s*(followers|fans|follows|gmv|in sales|sales|a month|monthly|\/mo)?/gi, " ");
+  for (const [, re] of COUNTRY_WORDS) q = q.replace(new RegExp(re.source, "gi"), " ");
+  for (const [code, name] of COUNTRIES) if (code !== "OTHER") q = q.replace(new RegExp(`\\b(in|from)?\\s*${name}\\b`, "gi"), " ");
+  q = q.replace(/\b(creators?|influencers?|affiliates?|tiktokers?|find|show|me|get|with|and|in|from|the|a|an|for|who|are|that|of|levels?|niche|based|people|any|all|on tiktok|tiktok|most followers|biggest audience|newest|latest|gmv|followers)\b/gi, " ");
+  return q.replace(/[^\w&'\s-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
 const money = (n) => "$" + (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? +(n / 1e3).toFixed(1) + "k" : n);
 const count = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? +(n / 1e3).toFixed(1) + "k" : String(n));
 export function describe(f) {
@@ -140,25 +152,45 @@ export function describe(f) {
   return s[0].toUpperCase() + s.slice(1);
 }
 
-async function parse(query) {
+export async function parse(query) {
   const q = String(query || "").trim();
   if (!q) throw fail(400, "Describe the creators you’re looking for.", "bad_request", "query");
   if (ai.configured()) {
     try {
       const out = await ai.creatorQuery({ query: q, niches: NICHES, countries: COUNTRIES, levels: LEVELS });
-      if (out) return { filters: { ...normalizeFilters(out), summary: out.summary || describe(out) }, source: "ai" };
+      if (out) return { filters: { ...normalizeFilters(out), summary: out.summary || describe(out), content: String(out.content || "").trim().slice(0, 120) || contentPhrase(q) }, source: "ai" };
     } catch (e) {
       console.error("[creator search ai]", e.message);
     }
   }
   const out = parseRules(q);
-  return { filters: { ...normalizeFilters(out), summary: out.summary }, source: "rules" };
+  return { filters: { ...normalizeFilters(out), summary: out.summary, content: contentPhrase(q) }, source: "rules" };
 }
 
 /* ---------- reaching out ---------- */
 const COOLDOWN = 3 * 24 * 3600_000; // one message per creator every 3 days, unless they answered
 const PER_DAY = 40; // per workspace
 const sentToday = new Map(); // ns → times
+
+/** Check a message before reaching out: length, the per-creator cooldown and the daily cap. Returns the trimmed text. */
+export function guardOutreach(ns, key, name, raw) {
+  const text = String(raw || "").trim();
+  if (text.length < 10) throw fail(400, "Write a short message first (what you’d like to work on together).", "bad_request", "text");
+  if (text.length > 1500) throw fail(400, "Keep it under 1,500 characters.", "bad_request", "text");
+  const prev = store.get(ns, "outreach/" + key);
+  if (prev && !["replied", "failed"].includes(prev.status) && Date.now() - Date.parse(prev.at || 0) < COOLDOWN) {
+    const days = Math.max(1, Math.round((Date.now() - Date.parse(prev.at)) / 864e5));
+    throw fail(429, `You messaged ${name} ${days === 1 ? "in the last day" : days + " days ago"}. Give them a few days to reply before messaging again.`, "cooldown");
+  }
+  const mine = (sentToday.get(ns) || []).filter((t) => Date.now() - t < 24 * 3600_000);
+  if (mine.length >= PER_DAY) throw fail(429, `That’s ${PER_DAY} creators today. Try again tomorrow, so creators don’t get spammed.`, "rate_limited");
+  return text;
+}
+export function countOutreach(ns) {
+  const mine = (sentToday.get(ns) || []).filter((t) => Date.now() - t < 24 * 3600_000);
+  mine.push(Date.now());
+  sentToday.set(ns, mine);
+}
 
 /** An invite link to the brand's server, made by the brand's bot (kept for 6 days). */
 async function serverInvite(ns, gid) {
@@ -179,7 +211,7 @@ async function serverInvite(ns, gid) {
 }
 
 /** Put a brand-bot message into the creator's DM thread, so replies show up in Onboarding & DMs. */
-function logBrandDm(ns, gid, c, text, channelId) {
+export function logBrandDm(ns, gid, c, text, channelId) {
   const path = "dms/" + c.id;
   const t = store.get(ns, path) || { guild: gid, userId: c.id, user: c.discordUser, name: c.discordName, status: "done", step: 99, answers: {}, tiktok: c.tiktok || "", wa: "", startedAt: now(), msgs: [], source: "search" };
   t.msgs = [...(t.msgs || []), { from: "bot", text, at: now() }].slice(-200);
@@ -189,7 +221,7 @@ function logBrandDm(ns, gid, c, text, channelId) {
   store.set(ns, path, t);
 }
 
-function saveOutreach(ns, c, patch, event) {
+export function saveOutreach(ns, c, patch, event) {
   const path = "outreach/" + c.id;
   const cur = store.get(ns, path) || { creatorId: c.id, name: c.discordName, avatar: c.avatar, tiktok: c.tiktok, level: c.level, niche: c.niche, history: [], replies: [], createdAt: now() };
   const next = { ...cur, ...patch, updatedAt: now(), history: [...(cur.history || []), { at: now(), ...event }].slice(-50) };
@@ -201,24 +233,14 @@ async function message(ns, user, id, body) {
   const c = getCreator(id);
   if (!c || c.status !== "joined" || !c.consent) throw fail(404, "That creator isn’t available any more.", "not_found");
   if (c.sample) throw fail(400, "This is a sample creator (made up for testing), so there’s no one to message.", "sample");
-  const text = String(body?.text || "").trim();
-  if (text.length < 10) throw fail(400, "Write a short message first (what you’d like to work on together).", "bad_request", "text");
-  if (text.length > 1500) throw fail(400, "Keep it under 1,500 characters.", "bad_request", "text");
-  const prev = store.get(ns, "outreach/" + id);
-  if (prev && !["replied", "failed"].includes(prev.status) && Date.now() - Date.parse(prev.at || 0) < COOLDOWN) {
-    const days = Math.max(1, Math.round((Date.now() - Date.parse(prev.at)) / 864e5));
-    throw fail(429, `You messaged ${c.discordName} ${days === 1 ? "in the last day" : days + " days ago"}. Give them a few days to reply before messaging again.`, "cooldown");
-  }
-  const mine = (sentToday.get(ns) || []).filter((t) => Date.now() - t < 24 * 3600_000);
-  if (mine.length >= PER_DAY) throw fail(429, `That’s ${PER_DAY} creators today. Try again tomorrow, so creators don’t get spammed.`, "rate_limited");
+  const text = guardOutreach(ns, id, c.discordName, body?.text);
 
   const ws = store.get(ns, "workspace/main") || {};
   const gid = ws.guildId;
   const brand = store.owner(ns)?.brand || user.brand;
   const server = (gid && store.get(ns, "discord/" + gid)?.guildName) || brand;
   const inServer = Boolean(gid && (store.get(ns, "members/" + gid)?.list || []).some((x) => x.id === id));
-  mine.push(Date.now());
-  sentToday.set(ns, mine);
+  countOutreach(ns);
   const by = user.name;
   const log = (summary) => audit.log(ns, audit.actorOf(user), { category: "creators", action: "creators.outreach", label: c.tiktok ? "@" + c.tiktok : c.discordName, summary });
 

@@ -13,7 +13,7 @@
  *   /api/kreo/*                                the official KREO bot (platform admins only, see kreo.js)
  *   GET|POST /api/join/<token>                 the creator join page behind KREO's invite button (public, see creators.js)
  *   /api/kreo/creators, /api/kreo/invite       the KREO creator database (platform admins only, see creators.js)
- *   /api/creator-search                        KREO AI creator search + outreach, for brands (see search.js)
+ *   /api/creator-search                        AI creator search + outreach, for brands: KREO (search.js), Discord and TikTok (sources.js)
  */
 import "./env.js";
 import { createServer } from "node:http";
@@ -31,6 +31,7 @@ import * as audit from "./audit.js";
 import { isPlatformAdmin, kreoConnection, kreoRoute, onKreoEvent, startKreo } from "./kreo.js";
 import { creatorsRoute, joinRoute, startCreatorRefresh } from "./creators.js";
 import { searchRoute } from "./search.js";
+import { isSourcePath, sourcesRoute } from "./sources.js";
 
 /** Record a sign-in or sign-up in the workspace's audit log, then hand the user back. `action` is auth.signin, auth.signup or auth.join. */
 function signedIn(user, action, label, how) {
@@ -169,7 +170,7 @@ async function route(req, res) {
 
   // The official KREO bot: separate from the brand bot, controlled by the platform admins only.
   // KREO AI creator search: every signed-in brand user (messaging needs owner, admin or moderator).
-  if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await searchRoute({ p, m, user, url, readJson: () => readJson(req) }));
+  if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
   if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req) }));
 

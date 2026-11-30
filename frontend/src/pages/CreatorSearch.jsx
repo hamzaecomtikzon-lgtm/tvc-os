@@ -5,13 +5,35 @@ import { db, useDb } from "../services/db.js";
 import { Dialog, Empty, Ico, PageHead, Pop, Skel } from "../components/ui.jsx";
 import { LEVELS, LevelPill } from "../lib/levels.jsx";
 
-const EXAMPLES = ["L1–L2 health creators in the US", "Gold beauty creators with 10k+ followers", "L3+ fitness creators", "Supplement creators over $5k GMV"];
 const NICHES = ["Health & wellness", "Beauty & skincare", "Fashion", "Fitness", "Food & drink", "Home & kitchen", "Tech & gadgets", "Pets", "Baby & kids", "Lifestyle", "Other"];
 const COUNTRIES = [["US", "United States"], ["GB", "United Kingdom"], ["CA", "Canada"], ["AU", "Australia"], ["DE", "Germany"], ["FR", "France"], ["IT", "Italy"], ["ES", "Spain"], ["MX", "Mexico"], ["BR", "Brazil"], ["PH", "Philippines"], ["MY", "Malaysia"], ["ID", "Indonesia"], ["TH", "Thailand"], ["VN", "Vietnam"], ["SG", "Singapore"], ["PK", "Pakistan"], ["IN", "India"], ["AE", "United Arab Emirates"], ["SA", "Saudi Arabia"]];
 const EMPTY = { levels: [], niches: [], countries: [], minFollowers: "", maxFollowers: "", minGmv: "", maxGmv: "", text: "", sort: "gmv", samples: true };
 const STATUS = {
   messaged: ["", "Messaged"], invited: ["", "Introduced by KREO"], joined: ["good", "Joined your server"], replied: ["good", "Replied"], failed: ["rose", "Not delivered"],
 };
+
+/* Small platform marks for the source switch (identify the platform only). */
+const DiscordMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.3 5.3A16.6 16.6 0 0 0 15.2 4l-.5 1a15.4 15.4 0 0 0-5.4 0l-.5-1a16.5 16.5 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.7 16.7a16.7 16.7 0 0 0 5 2.6l1.1-1.7a10.8 10.8 0 0 1-1.7-.8l.4-.3a11.9 11.9 0 0 0 11 0l.4.3c-.5.3-1.1.6-1.7.8l1.1 1.7a16.6 16.6 0 0 0 5-2.6c.4-4.3-.7-8-3-11.4ZM8.5 14.5c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm7 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z" /></svg>;
+const KreoMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor" /><path d="M9 7v10M9 12l6-5M10.5 11l4.5 6" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg>;
+const TikTokMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.6 2h-3.3v13.3a2.9 2.9 0 1 1-2.1-2.8V9.1a6.2 6.2 0 1 0 5.4 6.2V8.6a7.7 7.7 0 0 0 4.4 1.4V6.7a4.4 4.4 0 0 1-4.4-4.4Z" /></svg>;
+
+/** Where to search, in order: [key, label, mark, what it searches]. */
+const SOURCES = [
+  ["discord", "Discord", DiscordMark, "People in your Discord server"],
+  ["kreo", "KREO", KreoMark, "Creators who joined KREO"],
+  ["tiktok", "TikTok", TikTokMark, "Every creator on TikTok Shop"],
+];
+const EXAMPLES = {
+  discord: ["L2+ members", "Members with 10k+ followers", "Gold creators in my server", "Members over $5k GMV"],
+  kreo: ["L1–L2 health creators in the US", "Gold beauty creators with 10k+ followers", "L3+ fitness creators", "Supplement creators over $5k GMV"],
+  tiktok: ["Skincare routine creators with 10k+ followers", "Supplement reviews L2+", "Home gym workout creators over $5k GMV", "Unboxing tech gadgets"],
+};
+const PLACEHOLDER = {
+  discord: "Search your server, e.g. “L2+ members with 10k+ followers”",
+  kreo: "e.g. L1 or L2 health creators in the US with 10k+ followers",
+  tiktok: "Describe their videos, e.g. “woman applying skincare in a bathroom, 10k+ followers”",
+};
+
 const compact = (n) => (n == null ? "–" : n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? +(n / 1e3).toFixed(1) + "k" : String(Math.round(n)));
 const usd = (n) => (n == null ? "–" : "$" + compact(n));
 const ago = (iso) => {
@@ -19,20 +41,25 @@ const ago = (iso) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
   return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago";
 };
-const country = (c) => COUNTRIES.find(([x]) => x === c)?.[1] || c || "–";
+const country = (c) => COUNTRIES.find(([x]) => x === c)?.[1] || c || "";
 const toQuery = (f) => new URLSearchParams(Object.entries({ ...f, levels: f.levels.join(","), niches: f.niches.join(","), countries: f.countries.join(","), samples: f.samples ? "1" : "0" }).filter(([, v]) => v !== "" && v != null));
+const HOW = { brand: "Your bot", kreo: "KREO intro", tiktok: "TikTok DM" };
+const FOUND = { discord: "Discord", tiktok: "TikTok", kreo: "KREO" };
 
 /**
- * KREO AI creator search (#creator-search): brands find creators who joined KREO, save them to
- * shortlists and reach out (through their own bot, or through KREO with an invite to their server).
+ * AI creator search (#creator-search), across three places: the brand's Discord server, KREO's creator
+ * database and all of TikTok Shop (through Cruva). Save anyone to shortlists and message them from here.
  */
 export default function CreatorSearch() {
-  const { toast, user, view, setView } = useApp();
+  const { toast, user, view, setView, go } = useApp();
   useDb();
+  const src = SOURCES.some(([k]) => k === view.src) ? view.src : "discord";
   const [query, setQuery] = useState("");
   const [f, setF] = useState(EMPTY);
+  const [content, setContent] = useState(""); // what their videos show (TikTok's video search)
   const [summary, setSummary] = useState(null); // { text, source }
-  const [data, setData] = useState(null);
+  const [res, setRes] = useState(null); // { src, data }
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState("results");
   const [msgFor, setMsgFor] = useState(null);
@@ -42,14 +69,30 @@ export default function CreatorSearch() {
   const lists = db.list("shortlists").sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
   const outreach = db.list("outreach").sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
 
-  const load = useCallback(async (filters) => {
+  const load = useCallback(async (source, filters, phrase, pg) => {
     try {
-      setData(await api("GET", "/creator-search?" + toQuery(filters)));
+      let data;
+      if (source === "discord") data = await api("GET", "/creator-search/discord?" + toQuery(filters));
+      else if (source === "tiktok") data = await api("POST", "/creator-search/tiktok", { filters: { ...filters, levels: filters.levels, niches: filters.niches, countries: filters.countries }, content: phrase, page: pg });
+      else {
+        data = await api("GET", "/creator-search?" + toQuery(filters));
+        data = { ...data, creators: data.creators.map((c) => ({ ...c, source: "kreo", onKreo: true })) };
+      }
+      setRes({ src: source, data, key: JSON.stringify([source, filters, phrase, pg]) });
     } catch (e) {
-      toast(e.message);
+      setRes({ src: source, error: e.message, key: JSON.stringify([source, filters, phrase, pg]) });
     }
-  }, [toast]);
-  useEffect(() => { const t = setTimeout(() => load(f), 250); return () => clearTimeout(t); }, [f, load]);
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => load(src, f, content, page), src === "tiktok" ? 400 : 250);
+    return () => clearTimeout(t);
+  }, [src, f, content, page, load]);
+  const reload = () => load(src, f, content, page);
+  const data = res?.src === src ? res.data : null;
+  const loading = !res || res.key !== JSON.stringify([src, f, content, page]);
+
+  const setSrc = (k) => { setPage(1); setTab("results"); setView({ src: k }); };
+  const setFilters = (next) => { setPage(1); setF(next); };
 
   const ask = async (q = query) => {
     if (!q.trim()) return;
@@ -58,7 +101,8 @@ export default function CreatorSearch() {
     try {
       const r = await api("POST", "/creator-search/parse", { query: q });
       const x = r.filters;
-      setF({ ...EMPTY, samples: f.samples, levels: x.levels, niches: x.niches, countries: x.countries, minFollowers: x.minFollowers || "", maxFollowers: x.maxFollowers || "", minGmv: x.minGmv || "", maxGmv: x.maxGmv || "", text: x.text || "", sort: x.sort });
+      setFilters({ ...EMPTY, samples: f.samples, levels: x.levels, niches: x.niches, countries: x.countries, minFollowers: x.minFollowers || "", maxFollowers: x.maxFollowers || "", minGmv: x.minGmv || "", maxGmv: x.maxGmv || "", text: x.text || "", sort: x.sort });
+      setContent(x.content || "");
       setSummary({ text: x.summary, source: r.source });
       setTab("results");
     } catch (e) {
@@ -74,20 +118,24 @@ export default function CreatorSearch() {
     setView({ csq: undefined });
     ask(q);
   }, [view.csq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reset = () => { setF({ ...EMPTY, samples: f.samples }); setSummary(null); setQuery(""); };
-  const toggle = (key, v) => setF({ ...f, [key]: f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v] });
+  const reset = () => { setFilters({ ...EMPTY, samples: f.samples }); setContent(""); setSummary(null); setQuery(""); };
+  const toggle = (key, v) => setFilters({ ...f, [key]: f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v] });
 
   const saveTo = async (list, c) => {
+    const snap = { ...c, outreach: undefined };
     try {
       if (list === "new") {
         const name = prompt("Name the new shortlist", "Shortlist " + (lists.length + 1));
         if (!name?.trim()) return;
         const id = Date.now().toString(36);
-        await db.set("shortlists/" + id, { name: name.trim().slice(0, 60), creators: [c.id], createdAt: new Date().toISOString(), by: user.name });
+        await db.set("shortlists/" + id, { name: name.trim().slice(0, 60), creators: [c.id], items: { [c.id]: snap }, createdAt: new Date().toISOString(), by: user.name });
         toast(`Saved ${c.name} to “${name.trim()}”`);
       } else {
-        const has = list.creators.includes(c.id);
-        await db.set("shortlists/" + list.id, { ...db.get("shortlists/" + list.id), creators: has ? list.creators.filter((x) => x !== c.id) : [...list.creators, c.id] });
+        const cur = db.get("shortlists/" + list.id) || list;
+        const has = cur.creators.includes(c.id);
+        const items = { ...(cur.items || {}) };
+        if (has) delete items[c.id]; else items[c.id] = snap;
+        await db.set("shortlists/" + list.id, { ...cur, creators: has ? cur.creators.filter((x) => x !== c.id) : [...cur.creators, c.id], items });
         toast(has ? `Removed ${c.name} from “${list.name}”` : `Saved ${c.name} to “${list.name}”`);
       }
     } catch (e) {
@@ -95,97 +143,153 @@ export default function CreatorSearch() {
     }
   };
 
-  const active = f.levels.length + f.niches.length + f.countries.length + ["minFollowers", "maxFollowers", "minGmv", "maxGmv", "text"].filter((k) => f[k] !== "").length;
+  const active = f.levels.length + f.niches.length + f.countries.length + ["minFollowers", "maxFollowers", "minGmv", "maxGmv", "text"].filter((k) => f[k] !== "").length + (content ? 1 : 0);
   const replies = outreach.filter((o) => o.status === "replied").length;
+  const total = data ? (src === "tiktok" ? `${data.creators.length}${data.more ? "+" : ""}` : data.total) : null;
 
   return (
     <>
-      <PageHead title="Creator search" desc="Find creators who joined KREO and agreed to work with brands. Ask in plain words, then message them from here." />
+      <PageHead title="Creator search" desc="Find creators on Discord, KREO and TikTok in one place. Ask in plain words, save them to shortlists and message them from here." />
       <section className="cs-ask card2">
-        <form className="cs-askrow" onSubmit={(e) => { e.preventDefault(); ask(); }}>
-          <Ico name="spark" />
-          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. L1 or L2 health creators in the US with 10k+ followers" aria-label="Describe the creators you want" />
-          <button className="btn primary" type="submit" disabled={busy || !query.trim()}>{busy ? "Searching…" : "Search"}</button>
-        </form>
-        <div className="cs-examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => ask(x)}>{x}</button>)}</div>
-        {summary && <p className="cs-summary"><Ico name="check" /><span>Showing <b>{summary.text}</b>{summary.source === "ai" ? " · understood by AI" : ""}. Adjust the filters below to refine.</span></p>}
+        <div className="cs-bar">
+          <div className="cs-src" role="tablist" aria-label="Where to search">
+            {SOURCES.map(([k, label, Mark, about]) => (
+              <button key={k} type="button" role="tab" aria-selected={src === k} className={"cs-s-" + k + (src === k ? " on" : "")} title={about} onClick={() => setSrc(k)}><Mark />{label}</button>
+            ))}
+          </div>
+          <form className="cs-askrow" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+            <Ico name="spark" />
+            <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={PLACEHOLDER[src]} aria-label="Describe the creators you want" />
+            <button className="btn primary" type="submit" disabled={busy || !query.trim()}><Ico name="spark" />{busy ? "Thinking…" : "AI search"}</button>
+          </form>
+        </div>
+        <div className="cs-examples">{EXAMPLES[src].map((x) => <button key={x} type="button" className="chip" onClick={() => ask(x)}>{x}</button>)}</div>
+        {summary && (
+          <p className="cs-summary"><Ico name="check" /><span>Showing <b>{summary.text}</b>{summary.source === "ai" ? " · understood by AI" : ""}{src === "tiktok" && content ? <> · videos about <b>“{content}”</b> <button type="button" className="linkbtn" onClick={() => setContent("")}>remove</button></> : ""}. Switch between Discord, KREO and TikTok to search all three.</span></p>
+        )}
       </section>
 
       <div className="cs-filters">
         <div className="filters cr-levels" role="group" aria-label="Level">
           <span className="cr-lab">Level</span>
-          <button type="button" className={"chip" + (!f.levels.length ? " on" : "")} onClick={() => setF({ ...f, levels: [] })}>Any</button>
+          <button type="button" className={"chip" + (!f.levels.length ? " on" : "")} onClick={() => setFilters({ ...f, levels: [] })}>Any</button>
           {LEVELS.map((l) => <button key={l.level} type="button" title={`30-day GMV ${l.range}`} aria-pressed={f.levels.includes(l.level)} className={"chip" + (f.levels.includes(l.level) ? " on" : "")} onClick={() => toggle("levels", l.level)}>L{l.level} {l.badge}</button>)}
         </div>
         <div className="cs-frow">
           <label className="field">Niche
-            <select className="input" value={f.niches[0] || ""} onChange={(e) => setF({ ...f, niches: e.target.value ? [e.target.value] : [] })}><option value="">Any niche</option>{NICHES.map((n) => <option key={n}>{n}</option>)}</select>
+            <select className="input" value={f.niches[0] || ""} onChange={(e) => setFilters({ ...f, niches: e.target.value ? [e.target.value] : [] })}><option value="">Any niche</option>{NICHES.map((n) => <option key={n}>{n}</option>)}</select>
           </label>
-          <label className="field">Country
-            <select className="input" value={f.countries[0] || ""} onChange={(e) => setF({ ...f, countries: e.target.value ? [e.target.value] : [] })}><option value="">Anywhere</option>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
-          </label>
-          <label className="field">Followers at least<input className="input" type="number" min="0" placeholder="e.g. 10000" value={f.minFollowers} onChange={(e) => setF({ ...f, minFollowers: e.target.value })} /></label>
-          <label className="field">Followers at most<input className="input" type="number" min="0" placeholder="Any" value={f.maxFollowers} onChange={(e) => setF({ ...f, maxFollowers: e.target.value })} /></label>
-          <label className="field">30-day GMV at least ($)<input className="input" type="number" min="0" placeholder="e.g. 1000" value={f.minGmv} onChange={(e) => setF({ ...f, minGmv: e.target.value })} /></label>
+          {src !== "tiktok" && (
+            <label className="field">Country
+              <select className="input" value={f.countries[0] || ""} onChange={(e) => setFilters({ ...f, countries: e.target.value ? [e.target.value] : [] })}><option value="">Anywhere</option>{COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+            </label>
+          )}
+          <label className="field">Followers at least<input className="input" type="number" min="0" placeholder="e.g. 10000" value={f.minFollowers} onChange={(e) => setFilters({ ...f, minFollowers: e.target.value })} /></label>
+          <label className="field">Followers at most<input className="input" type="number" min="0" placeholder="Any" value={f.maxFollowers} onChange={(e) => setFilters({ ...f, maxFollowers: e.target.value })} /></label>
+          <label className="field">30-day GMV at least ($)<input className="input" type="number" min="0" placeholder="e.g. 1000" value={f.minGmv} onChange={(e) => setFilters({ ...f, minGmv: e.target.value })} /></label>
           <label className="field">Sort by
-            <select className="input" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="gmv">30-day GMV</option><option value="followers">Followers</option><option value="level">Level</option><option value="newest">Newest on KREO</option></select>
+            <select className="input" value={f.sort} onChange={(e) => setFilters({ ...f, sort: e.target.value })}>
+              <option value="gmv">{src === "tiktok" ? "Best match" : "30-day GMV"}</option><option value="followers">Followers</option><option value="level">Level</option>
+              {src !== "tiktok" && <option value="newest">{src === "discord" ? "Newest in server" : "Newest on KREO"}</option>}
+            </select>
           </label>
         </div>
         <div className="kb-row">
-          <label className="cr-check"><input type="checkbox" checked={f.samples} onChange={(e) => setF({ ...f, samples: e.target.checked })} />Include sample creators</label>
+          {src === "kreo" && <label className="cr-check"><input type="checkbox" checked={f.samples} onChange={(e) => setFilters({ ...f, samples: e.target.checked })} />Include sample creators</label>}
           {(active > 0 || summary) && <button type="button" className="btn ghost sm" onClick={reset}>Clear search</button>}
         </div>
       </div>
 
       <div className="tabs" role="tablist">
-        {[["results", `Results${data ? " · " + data.total : ""}`], ["lists", `Shortlists · ${lists.length}`], ["outreach", `Outreach · ${outreach.length}${replies ? ` (${replies} replied)` : ""}`]].map(([k, l]) => (
+        {[["results", `Results${total != null ? " · " + total : ""}`], ["lists", `Shortlists · ${lists.length}`], ["outreach", `Outreach · ${outreach.length}${replies ? ` (${replies} replied)` : ""}`]].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
 
-      {tab === "results" && (!data ? <Skel n={4} /> : !data.creators.length ? (
-        <Empty title="No creators match">Try fewer filters, or a wider level range.{active > 0 && <> <button className="btn ghost sm" type="button" onClick={reset}>Clear search</button></>}</Empty>
-      ) : (
-        <>
-          {!data.real && <p className="muted cs-note">No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join KREO.</p>}
-          <div className="cs-grid">{data.creators.map((c) => <Card key={c.id} c={c} lists={lists} onSave={saveTo} onMessage={canMessage ? () => setMsgFor(c) : null} />)}</div>
-        </>
-      ))}
+      {tab === "results" && (
+        res?.src === src && res.error ? <Empty title="Search didn’t work">{res.error} <button className="btn ghost sm" type="button" onClick={reload}>Try again</button></Empty>
+          : !data || (loading && src === "tiktok") ? <Skel n={4} />
+            : (
+              <>
+                <SourceInfo src={src} data={data} go={go} />
+                {!data.creators.length ? (
+                  <Empty title="No creators match">{src === "discord" && data.linked === 0 ? "Nobody in your server has a linked TikTok yet, so level and GMV filters can’t match. Clear the filters to see everyone." : "Try fewer filters, or a wider level range."}{active > 0 && <> <button className="btn ghost sm" type="button" onClick={reset}>Clear search</button></>}</Empty>
+                ) : (
+                  <div className="cs-grid">{data.creators.map((c) => <Card key={c.id} c={c} lists={lists} onSave={saveTo} onMessage={canMessage ? () => setMsgFor(c) : null} />)}</div>
+                )}
+                {src === "tiktok" && (page > 1 || data.more) && (
+                  <div className="kcr-pager">
+                    <button className="btn sm" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                    <span className="muted">Page {page}</span>
+                    <button className="btn sm" type="button" disabled={!data.more} onClick={() => setPage(page + 1)}>Next</button>
+                  </div>
+                )}
+              </>
+            )
+      )}
 
       {tab === "lists" && <Lists lists={lists} open={openList} setOpen={setOpenList} onMessage={canMessage ? setMsgFor : null} onSave={saveTo} />}
       {tab === "outreach" && <Outreach rows={outreach} />}
 
-      {msgFor && <MessageDialog c={msgFor} onClose={() => setMsgFor(null)} onSent={() => load(f)} />}
+      {msgFor && <MessageDialog c={msgFor} onClose={() => setMsgFor(null)} onSent={reload} />}
     </>
   );
+}
+
+/** One line above the results: what this source searched and anything to fix. */
+function SourceInfo({ src, data, go }) {
+  if (src === "discord") {
+    if (data.setup) return <p className="cs-info warn"><Ico name="server" /><span>{data.setup}</span></p>;
+    return (
+      <p className="cs-info"><DiscordMark /><span><b>{data.members}</b> {data.members === 1 ? "person" : "people"} in <b>{data.server || "your server"}</b> · {data.linked} linked to TikTok. People without a linked TikTok only match name searches.{data.note ? " " + data.note : ""}</span></p>
+    );
+  }
+  if (src === "tiktok") {
+    return data.live
+      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. Messages go out as TikTok Shop DMs from that shop.{data.note ? " " + data.note : ""}</span></p>
+      : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop and message them from your shop.</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect Cruva</button></p>;
+  }
+  return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join KREO.</span></p> : null;
 }
 
 function Card({ c, lists, onSave, onMessage }) {
   const o = c.outreach;
   const saved = lists.filter((l) => l.creators.includes(c.id));
+  const third = c.source === "discord" ? ["Sales for you", usd(c.yourGmv)] : ["Engagement", c.engagement != null ? c.engagement + "%" : "–"];
+  const cats = (c.categories || []).filter((x) => x !== c.niche);
+  const covers = (c.videos || []).filter((v) => v.cover);
+  const Mark = { discord: DiscordMark, kreo: KreoMark, tiktok: TikTokMark }[c.source] || KreoMark;
   return (
     <article className={"cs-card" + (c.sample ? " sample" : "")}>
       <div className="cs-top">
-        <span className="cs-av">{c.avatar ? <img src={c.avatar} alt="" /> : (c.name || "?").slice(0, 1).toUpperCase()}</span>
+        <span className="cs-av">{c.avatar ? <img src={c.avatar} alt="" loading="lazy" /> : (c.name || "?").slice(0, 1).toUpperCase()}<i className={"cs-from cs-s-" + c.source} title={"Found on " + FOUND[c.source]}><Mark /></i></span>
         <div style={{ minWidth: 0 }}>
           <b>{c.name}</b>
-          {c.tiktok && <a href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer">@{c.tiktok}</a>}
+          {c.tiktok ? <a href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer">@{c.tiktok}</a> : c.user ? <span className="cs-sub">@{c.user} on Discord</span> : null}
         </div>
         <LevelPill level={c.level} />
       </div>
       <div className="cs-tags">
         {c.niche && <span className="pill line">{c.niche}</span>}
-        <span className="pill line">{country(c.country)}</span>
+        {c.source !== "tiktok" && country(c.country) && <span className="pill line">{country(c.country)}</span>}
+        {c.source === "tiktok" && cats[0] && <span className="pill line">{cats[0]}</span>}
+        {c.source === "discord" && (c.roles || []).slice(0, 2).map((r) => <span key={r} className="pill line">{r}</span>)}
         {c.sample && <span className="pill line">Sample</span>}
-        {c.inServer && <span className="pill good">In your server</span>}
+        {c.source !== "kreo" && c.onKreo && <span className="pill good">On KREO</span>}
+        {c.source !== "discord" && c.inServer && <span className="pill good">In your server</span>}
+        {c.email && <span className="pill line">Has email</span>}
         {o && <span className={"pill " + (STATUS[o.status]?.[0] || "")}>{STATUS[o.status]?.[1] || o.status}</span>}
       </div>
       <dl className="cs-stats">
         <div><dt>Followers</dt><dd>{compact(c.followers)}</dd></div>
         <div><dt>30-day GMV</dt><dd>{usd(c.gmv30)}</dd></div>
-        <div><dt>Engagement</dt><dd>{c.engagement != null ? c.engagement + "%" : "–"}</dd></div>
+        <div><dt>{third[0]}</dt><dd>{third[1]}</dd></div>
       </dl>
-      {c.categories?.filter((x) => x !== c.niche).length > 0 && <p className="cs-cats">{c.categories.filter((x) => x !== c.niche).slice(0, 3).join(" · ")}</p>}
+      {covers.length > 0 && (
+        <div className="cs-vids">{covers.map((v) => <a key={v.url} href={v.url} target="_blank" rel="noreferrer" title={v.views != null ? compact(v.views) + " views" : "Watch on TikTok"}><img src={v.cover} alt="" loading="lazy" />{v.views != null && <span>{compact(v.views)}</span>}</a>)}</div>
+      )}
+      {c.source !== "tiktok" && cats.length > 0 && <p className="cs-cats">{cats.slice(0, 3).join(" · ")}</p>}
+      {c.source === "discord" && !c.tiktok && <p className="cs-cats">No TikTok linked yet. They can share it with your onboarding bot.</p>}
       <div className="cs-acts">
         {onMessage && <button className="btn primary sm" type="button" disabled={c.sample} title={c.sample ? "Sample creators can’t be messaged" : ""} onClick={onMessage}><Ico name="send" />{o ? "Message again" : "Message"}</button>}
         <Pop button={(toggle) => <button className="btn sm" type="button" onClick={toggle}><Ico name="plus" />{saved.length ? `Saved (${saved.length})` : "Save"}</button>}>
@@ -197,13 +301,37 @@ function Card({ c, lists, onSave, onMessage }) {
             </>
           )}
         </Pop>
+        {c.tiktok && <a className="iconbtn" href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer" title="Open on TikTok" aria-label="Open on TikTok"><Ico name="external" /></a>}
       </div>
     </article>
   );
 }
 
+/** How a message can reach this creator: [{ key, path, body, icon, label, about }], best first. */
+function routesFor(c, server) {
+  const srv = server ? <b>{server}</b> : "your server";
+  const bot = (id) => ({ key: "discord", path: `/creator-search/discord/${id}/message`, icon: "chat", label: "Your bot on Discord", about: <>{c.name} is in {srv}, so your bot DMs them. Replies show up in Onboarding & DMs.</> });
+  const viaKreo = (id, inServer) => ({
+    key: "kreo", path: `/creator-search/${id}/message`, icon: inServer ? "chat" : "server", label: inServer ? "Your bot on Discord" : "KREO introduction",
+    about: inServer
+      ? <>{c.name} is in {srv}, so this goes from <b>your bot</b>. Replies show up in Onboarding & DMs.</>
+      : <>{c.name} isn’t in your server yet, so <b>KREO</b> delivers it, with a button to join {srv}. When they join, your bot sends it again and the chat continues there.</>,
+  });
+  if (c.source === "discord") return [bot(c.id)];
+  if (c.source === "tiktok") {
+    const r = [{ key: "tiktok", path: `/creator-search/tiktok/${c.tiktok}/message`, body: { name: c.name, avatar: c.avatar, level: c.level }, icon: "send", label: "TikTok Shop DM", about: <>Sent from your TikTok Shop through Cruva, to <b>@{c.tiktok}</b>. Their reply arrives in your TikTok Shop / Cruva inbox.</> }];
+    if (c.memberId) r.push(bot(c.memberId));
+    else if (c.kreoId) r.push(viaKreo(c.kreoId, false));
+    return r;
+  }
+  return [viaKreo(c.id, c.inServer)];
+}
+
 function MessageDialog({ c, onClose, onSent }) {
   const { user, guild } = useApp();
+  const routes = routesFor(c, guild?.guildName);
+  const [via, setVia] = useState(routes[0].key);
+  const route = routes.find((r) => r.key === via) || routes[0];
   const first = (c.name || "").split(" ")[0];
   const [text, setText] = useState(`Hi ${first}! 👋 We're ${user.brand} and we love your ${c.niche ? c.niche.toLowerCase() + " " : ""}content. We'd love to send you a free sample and work on a TikTok Shop collab together. Interested?`);
   const [busy, setBusy] = useState(false);
@@ -211,7 +339,7 @@ function MessageDialog({ c, onClose, onSent }) {
   const send = async () => {
     setBusy(true);
     try {
-      const r = await api("POST", `/creator-search/${c.id}/message`, { text });
+      const r = await api("POST", route.path, { ...(route.body || {}), text });
       setOut(r);
       onSent?.();
     } catch (e) {
@@ -224,12 +352,12 @@ function MessageDialog({ c, onClose, onSent }) {
     <Dialog title={`Message ${c.name}`} onClose={onClose} actions={out?.ok
       ? <button className="btn primary" type="button" onClick={onClose}>Done</button>
       : <><button className="btn ghost" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="button" disabled={busy || text.trim().length < 10} onClick={send}><Ico name="send" />{busy ? "Sending…" : "Send"}</button></>}>
-      <div className="cs-route">
-        <Ico name={c.inServer ? "chat" : "server"} />
-        <span>{c.inServer
-          ? <>{c.name} is in <b>{guild?.guildName || "your server"}</b>, so this goes from <b>your bot</b>. Replies show up in Onboarding & DMs.</>
-          : <>{c.name} isn’t in your server yet, so <b>KREO</b> delivers it, with a button to join {guild?.guildName ? <b>{guild.guildName}</b> : "your server"}. When they join, your bot sends it again and the chat continues there.</>}</span>
-      </div>
+      {routes.length > 1 && !out?.ok && (
+        <div className="cs-vias" role="radiogroup" aria-label="Send as">
+          {routes.map((r) => <button key={r.key} type="button" role="radio" aria-checked={via === r.key} className={via === r.key ? "on" : ""} onClick={() => setVia(r.key)}><Ico name={r.icon} />{r.label}</button>)}
+        </div>
+      )}
+      <div className="cs-route"><Ico name={route.icon} /><span>{route.about}</span></div>
       {!out?.ok && (
         <label className="field">Your message
           <textarea className="input" rows={6} maxLength={1500} value={text} onChange={(e) => setText(e.target.value)} />
@@ -246,23 +374,29 @@ function Lists({ lists, open, setOpen, onMessage, onSave }) {
   const [rows, setRows] = useState(null);
   const list = lists.find((l) => l.id === open) || null;
   const ids = useMemo(() => list?.creators || [], [list]);
+  const items = list?.items;
   useEffect(() => {
     let on = true;
     setRows(null);
     if (!ids.length) { setRows([]); return undefined; }
-    Promise.all(ids.map((id) => api("GET", "/creator-search/" + id).then((r) => r.creator).catch(() => ({ id, gone: true })))).then((x) => on && setRows(x));
+    // Discord and TikTok creators are kept as saved; KREO creators are read fresh (they can leave KREO).
+    Promise.all(ids.map((id) => {
+      const snap = items?.[id];
+      if (snap && snap.source !== "kreo") return Promise.resolve({ ...snap, outreach: db.get("outreach/" + id) || null });
+      return api("GET", "/creator-search/" + id).then((r) => ({ ...r.creator, source: "kreo", onKreo: true })).catch(() => ({ id, gone: true }));
+    })).then((x) => on && setRows(x));
     return () => { on = false; };
-  }, [ids]);
+  }, [ids, items]);
   const rename = async (l) => {
     const name = prompt("Rename the shortlist", l.name);
     if (name?.trim()) await db.set("shortlists/" + l.id, { ...db.get("shortlists/" + l.id), name: name.trim().slice(0, 60) }).catch((e) => toast(e.message));
   };
   const remove = async (l) => {
-    if (!confirm(`Delete the shortlist “${l.name}”? The creators stay on KREO.`)) return;
+    if (!confirm(`Delete the shortlist “${l.name}”? The creators themselves aren’t affected.`)) return;
     await db.remove("shortlists/" + l.id).catch((e) => toast(e.message));
     setOpen(null);
   };
-  if (!lists.length) return <Empty title="No shortlists yet">Press <b>Save</b> on a creator to start one, e.g. “Q1 health campaign”.</Empty>;
+  if (!lists.length) return <Empty title="No shortlists yet">Press <b>Save</b> on any creator (Discord, KREO or TikTok) to start one, e.g. “Q1 health campaign”.</Empty>;
   return (
     <div className="cs-lists">
       <ul>{lists.map((l) => <li key={l.id}><button type="button" className={open === l.id ? "on" : ""} onClick={() => setOpen(l.id)}><b>{l.name}</b><span>{l.creators.length} creator{l.creators.length === 1 ? "" : "s"}{l.by ? " · by " + l.by : ""}</span></button></li>)}</ul>
@@ -295,26 +429,28 @@ function Outreach({ rows }) {
         <div><span>Replied</span><b>{counts.replied}</b></div>
         <div><span>Not delivered</span><b>{counts.failed}</b></div>
       </div>
-      <div className="tblwrap"><table className="tbl" style={{ minWidth: 820 }}>
-        <thead><tr><th>Creator</th><th>Status</th><th>How</th><th>Sent by</th><th>Last update</th><th>Latest reply</th></tr></thead>
+      <div className="tblwrap"><table className="tbl" style={{ minWidth: 880 }}>
+        <thead><tr><th>Creator</th><th>Status</th><th>Found in</th><th>How</th><th>Sent by</th><th>Last update</th><th>Latest reply</th></tr></thead>
         <tbody>
           {rows.map((o) => (
             <Fragment key={o.id}>
               <tr onClick={() => setOpen(open === o.id ? null : o.id)}>
                 <td><div className="kcr-who"><span className="kb-pa">{o.avatar ? <img src={o.avatar} alt="" /> : (o.name || "?").slice(0, 1).toUpperCase()}</span><span><b>{o.name}</b><small>{o.tiktok ? "@" + o.tiktok : ""}</small></span></div></td>
                 <td><span className={"pill " + (STATUS[o.status]?.[0] || "")}>{STATUS[o.status]?.[1] || o.status}</span></td>
-                <td>{o.via === "brand" ? "Your bot" : "KREO intro"}</td>
+                <td>{FOUND[o.source] || "KREO"}</td>
+                <td>{HOW[o.via] || o.via}</td>
                 <td>{o.by || "–"}</td>
                 <td className="muted">{ago(o.updatedAt)}</td>
-                <td className="cs-reply">{o.replies?.length ? "“" + o.replies.at(-1).text + "”" : o.error ? <span className="muted">{o.error}</span> : <span className="muted">–</span>}</td>
+                <td className="cs-reply">{o.replies?.length ? "“" + o.replies.at(-1).text + "”" : o.error ? <span className="muted">{o.error}</span> : <span className="muted">{o.via === "tiktok" ? "Replies arrive in your TikTok Shop inbox" : "–"}</span>}</td>
               </tr>
               {open === o.id && (
-                <tr className="cs-hist"><td colSpan={6}>
+                <tr className="cs-hist"><td colSpan={7}>
                   <b>Your message</b><p>{o.text}</p>
                   <b>Timeline</b>
                   <ul>{(o.history || []).map((h, i) => <li key={i}><span className="muted">{new Date(h.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span> {h.what}</li>)}</ul>
                   {o.replies?.length > 0 && <><b>Replies</b><ul>{o.replies.map((r, i) => <li key={i}><span className="muted">{ago(r.at)} · to {r.to === "kreo" ? "KREO" : "your bot"}</span> {r.text}</li>)}</ul></>}
                   {(o.via === "brand" || o.joinedServerAt || o.replies?.some((r) => r.to === "brand")) && <button className="btn sm" type="button" onClick={() => go("onboarding", { ob: "inbox", dm: o.id })}><Ico name="chat" />Open the conversation</button>}
+                  {o.via === "tiktok" && <a className="btn sm" href={`https://www.tiktok.com/@${o.tiktok}`} target="_blank" rel="noreferrer"><Ico name="external" />Open @{o.tiktok} on TikTok</a>}
                 </td></tr>
               )}
             </Fragment>

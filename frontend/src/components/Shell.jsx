@@ -48,7 +48,7 @@ const AP_TABS = { pending: "Waiting on you", posted: "Posted", rejected: "Reject
 const PAGE_HELP = {
   dashboard: "Your community at a glance: sales from your CRM, what’s waiting for approval, and what the bot will post next.",
   analytics: "Community analytics shows what creators do in your Discord. Overall (CRM) shows your whole TikTok Shop program. Use the date range at the top right.",
-  "creator-search": "Find creators who joined KREO. Ask in plain words (“L1–L2 health creators in the US”), save them to shortlists and message them. If they’re not in your server, KREO introduces you.",
+  "creator-search": "Search three places from one bar: Discord (people in your server), KREO (creators who joined KREO) and TikTok (every creator on TikTok Shop, through Cruva). Ask in plain words (“skincare creators with 10k+ followers”), save anyone to a shortlist and message them: from your bot, through KREO, or as a TikTok Shop DM.",
   onboarding: "The welcome DM new members get, the questions it asks, and every DM conversation with creators. Unread replies are marked.",
   approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”.",
   automations: "Turn the bot’s automations on, pick their channels and times, or build your own.",
