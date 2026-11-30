@@ -44,6 +44,7 @@ export const PATHS = {
   x: <path d="M6 6l12 12M18 6 6 18" />,
   redo: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
   sidebar: <><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></>,
   chevRight: <path d="m9 18 6-6-6-6" />,
   book: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />,

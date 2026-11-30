@@ -43,6 +43,7 @@ const ago = (iso) => {
 };
 const country = (c) => COUNTRIES.find(([x]) => x === c)?.[1] || c || "";
 const toQuery = (f) => new URLSearchParams(Object.entries({ ...f, levels: f.levels.join(","), niches: f.niches.join(","), countries: f.countries.join(","), samples: f.samples ? "1" : "0" }).filter(([, v]) => v !== "" && v != null));
+const PER_LIST = 48;
 const HOW = { brand: "Your bot", kreo: "KREO intro", tiktok: "TikTok DM" };
 const FOUND = { discord: "Discord", tiktok: "TikTok", kreo: "KREO" };
 
@@ -64,7 +65,10 @@ export default function CreatorSearch() {
   const [tab, setTab] = useState("results");
   const [msgFor, setMsgFor] = useState(null);
   const [openList, setOpenList] = useState(null);
+  const [picked, setPicked] = useState({}); // id → creator, ticked on the page
+  const [adding, setAdding] = useState(false);
   const canMessage = user.role !== "Viewer";
+  const canEdit = user.role !== "Viewer";
 
   const lists = db.list("shortlists").sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
   const outreach = db.list("outreach").sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
@@ -91,8 +95,17 @@ export default function CreatorSearch() {
   const data = res?.src === src ? res.data : null;
   const loading = !res || res.key !== JSON.stringify([src, f, content, page]);
 
-  const setSrc = (k) => { setPage(1); setTab("results"); setView({ src: k }); };
-  const setFilters = (next) => { setPage(1); setF(next); };
+  const setSrc = (k) => { setPage(1); setTab("results"); setPicked({}); setView({ src: k }); };
+  const setFilters = (next) => { setPage(1); setPicked({}); setF(next); };
+  const pick = (c) => setPicked((p) => { const n = { ...p }; if (n[c.id]) delete n[c.id]; else n[c.id] = c; return n; });
+  const pickedList = Object.values(picked);
+  const pageAll = data?.creators || [];
+  const allOnPage = pageAll.length > 0 && pageAll.every((c) => picked[c.id]);
+  const pickPage = () => setPicked((p) => {
+    const n = { ...p };
+    for (const c of pageAll) { if (allOnPage) delete n[c.id]; else n[c.id] = c; }
+    return n;
+  });
 
   const ask = async (q = query) => {
     if (!q.trim()) return;
@@ -145,7 +158,9 @@ export default function CreatorSearch() {
 
   const active = f.levels.length + f.niches.length + f.countries.length + ["minFollowers", "maxFollowers", "minGmv", "maxGmv", "text"].filter((k) => f[k] !== "").length + (content ? 1 : 0);
   const replies = outreach.filter((o) => o.status === "replied").length;
-  const total = data ? (src === "tiktok" ? `${data.creators.length}${data.more ? "+" : ""}` : data.total) : null;
+  const totalN = data ? (src === "tiktok" ? data.total ?? null : data.total) : null;
+  const total = data ? (totalN != null ? totalN.toLocaleString("en-US") : `${data.creators.length}${data.more ? "+" : ""}`) : null;
+  const first = src === "tiktok" ? (page - 1) * (data?.perPage || 24) + 1 : 1;
 
   return (
     <>
@@ -215,7 +230,15 @@ export default function CreatorSearch() {
                 {!data.creators.length ? (
                   <Empty title="No creators match">{src === "discord" && data.linked === 0 ? "Nobody in your server has a linked TikTok yet, so level and GMV filters can’t match. Clear the filters to see everyone." : "Try fewer filters, or a wider level range."}{active > 0 && <> <button className="btn ghost sm" type="button" onClick={reset}>Clear search</button></>}</Empty>
                 ) : (
-                  <div className="cs-grid">{data.creators.map((c) => <Card key={c.id} c={c} lists={lists} onSave={saveTo} onMessage={canMessage ? () => setMsgFor(c) : null} />)}</div>
+                  <>
+                    <div className="cs-rbar">
+                      <span className="cs-count">{first.toLocaleString("en-US")}–{(first + data.creators.length - 1).toLocaleString("en-US")} of {total} results</span>
+                      {canEdit && <label className="cr-check"><input type="checkbox" checked={allOnPage} onChange={pickPage} />Select all</label>}
+                      {pickedList.length > 0 && <span className="cs-picked">{pickedList.length} selected <button type="button" className="linkbtn" onClick={() => setPicked({})}>Clear</button></span>}
+                      {canEdit && <button className="btn primary sm cs-addlist" type="button" onClick={() => setAdding(true)}><Ico name="list" />{pickedList.length ? `Add ${pickedList.length} to List` : "Add to List"}</button>}
+                    </div>
+                    <div className="cs-grid">{data.creators.map((c) => <Card key={c.id} c={c} lists={lists} onSave={saveTo} onMessage={canMessage ? () => setMsgFor(c) : null} picked={canEdit ? Boolean(picked[c.id]) : undefined} onPick={() => pick(c)} />)}</div>
+                  </>
                 )}
                 {src === "tiktok" && (page > 1 || data.more) && (
                   <div className="kcr-pager">
@@ -232,6 +255,10 @@ export default function CreatorSearch() {
       {tab === "outreach" && <Outreach rows={outreach} />}
 
       {msgFor && <MessageDialog c={msgFor} onClose={() => setMsgFor(null)} onSent={reload} />}
+      {adding && (
+        <AddToList src={src} picked={pickedList} total={totalN} lists={lists} filters={f} content={content} onClose={() => setAdding(false)}
+          onSaved={(r) => { setAdding(false); setPicked({}); setTab("lists"); setOpenList(r.listId); }} />
+      )}
     </>
   );
 }
@@ -252,7 +279,7 @@ function SourceInfo({ src, data, go }) {
   return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join KREO.</span></p> : null;
 }
 
-function Card({ c, lists, onSave, onMessage }) {
+function Card({ c, lists, onSave, onMessage, picked, onPick }) {
   const o = c.outreach;
   const saved = lists.filter((l) => l.creators.includes(c.id));
   const third = c.source === "discord" ? ["Sales for you", usd(c.yourGmv)] : ["Engagement", c.engagement != null ? c.engagement + "%" : "–"];
@@ -260,7 +287,8 @@ function Card({ c, lists, onSave, onMessage }) {
   const covers = (c.videos || []).filter((v) => v.cover);
   const Mark = { discord: DiscordMark, kreo: KreoMark, tiktok: TikTokMark }[c.source] || KreoMark;
   return (
-    <article className={"cs-card" + (c.sample ? " sample" : "")}>
+    <article className={"cs-card" + (c.sample ? " sample" : "") + (picked ? " picked" : "")}>
+      {picked !== undefined && <input className="cs-pick" type="checkbox" checked={picked} onChange={onPick} aria-label={`Select ${c.name}`} />}
       <div className="cs-top">
         <span className="cs-av">{c.avatar ? <img src={c.avatar} alt="" loading="lazy" /> : (c.name || "?").slice(0, 1).toUpperCase()}<i className={"cs-from cs-s-" + c.source} title={"Found on " + FOUND[c.source]}><Mark /></i></span>
         <div style={{ minWidth: 0 }}>
@@ -304,6 +332,74 @@ function Card({ c, lists, onSave, onMessage }) {
         {c.tiktok && <a className="iconbtn" href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer" title="Open on TikTok" aria-label="Open on TikTok"><Ico name="external" /></a>}
       </div>
     </article>
+  );
+}
+
+const CAP = { tiktok: 1000, discord: 5000, kreo: 5000 };
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+const todayName = () => { const d = new Date(); return `${ordinal(d.getDate())} ${d.toLocaleString("en-US", { month: "long" })} ${d.getFullYear()}`; };
+
+/**
+ * "Save creators to list": the ticked creators, or every result of the search (up to a limit). Make a new
+ * list or add to an existing one, optionally skipping creators already contacted, selling for you or on a list.
+ */
+function AddToList({ src, picked, total, lists, filters, content, onClose, onSaved }) {
+  const { toast } = useApp();
+  const max = picked.length || Math.max(1, Math.min(total ?? CAP[src], CAP[src]));
+  const [method, setMethod] = useState("new");
+  const [name, setName] = useState(`${picked.length ? "Picked creators" : "Search Results"} ${todayName()}`);
+  const [listId, setListId] = useState(lists.at(-1)?.id || "");
+  const [skip, setSkip] = useState(false);
+  const [limit, setLimit] = useState(max);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((x) => Math.round(max * x));
+  const save = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const body = {
+        ...(picked.length ? { items: picked.map((c) => ({ ...c, outreach: undefined, videos: undefined })), limit: picked.length } : { source: src, filters, content, limit }),
+        skip, ...(method === "new" ? { name } : { listId }),
+      };
+      const r = await api("POST", "/creator-search/lists", body);
+      toast(`Saved ${r.added.toLocaleString("en-US")} creator${r.added === 1 ? "" : "s"} to “${r.name}”${r.skipped ? ` · skipped ${r.skipped}` : ""}${r.already ? ` · ${r.already} already on it` : ""}`);
+      onSaved(r);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const can = !busy && (method === "new" ? name.trim() : listId);
+  return (
+    <Dialog title="Save creators to list" onClose={onClose} actions={<><button className="btn ghost" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="button" disabled={!can} onClick={save}>{busy ? (picked.length ? "Saving…" : "Collecting creators…") : "Continue"}</button></>}>
+      <div className="atl">
+        <p className="muted atl-sub">{picked.length ? `Saving the ${picked.length} creator${picked.length === 1 ? "" : "s"} you picked.` : `Saving results of this ${FOUND[src]} search.`} Create a new list or add to an existing one.</p>
+        <div className="field"><span>Select method <i className="req">*</i></span>
+          <div className="atl-seg" role="radiogroup" aria-label="Select method">
+            <button type="button" role="radio" aria-checked={method === "new"} className={method === "new" ? "on" : ""} onClick={() => setMethod("new")}>Create new list</button>
+            <button type="button" role="radio" aria-checked={method === "existing"} className={method === "existing" ? "on" : ""} disabled={!lists.length} title={lists.length ? "" : "No lists yet"} onClick={() => setMethod("existing")}>Add to existing list</button>
+          </div>
+        </div>
+        {method === "new" ? (
+          <label className="field"><span>Enter list name <i className="req">*</i></span><input className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        ) : (
+          <label className="field"><span>Pick a list <i className="req">*</i></span>
+            <select className="input" value={listId} onChange={(e) => setListId(e.target.value)}>{lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.creators.length})</option>)}</select>
+          </label>
+        )}
+        <label className="cr-check atl-skip"><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />Skip creators already contacted, sold your products or on your lists</label>
+        {!picked.length && (
+          <div className="field atl-limit">
+            <span>Limit creators: <b>{limit.toLocaleString("en-US")}</b>{total != null && total > CAP[src] ? <small className="muted"> (up to {CAP[src].toLocaleString("en-US")} at a time)</small> : null}</span>
+            <input type="range" min={1} max={max} step={1} value={Math.min(limit, max)} onChange={(e) => setLimit(Number(e.target.value))} aria-label="Limit creators" style={{ "--p": `${(Math.min(limit, max) / max) * 100}%` }} />
+            <div className="atl-ticks">{ticks.map((t, i) => <span key={i}>{compact(t)}</span>)}</div>
+          </div>
+        )}
+        {err && <p className="kb-result bad" role="alert"><Ico name="x" />{err}</p>}
+      </div>
+    </Dialog>
   );
 }
 
@@ -375,18 +471,20 @@ function Lists({ lists, open, setOpen, onMessage, onSave }) {
   const list = lists.find((l) => l.id === open) || null;
   const ids = useMemo(() => list?.creators || [], [list]);
   const items = list?.items;
+  const [shown, setShown] = useState(PER_LIST);
+  useEffect(() => setShown(PER_LIST), [open]);
   useEffect(() => {
     let on = true;
     setRows(null);
     if (!ids.length) { setRows([]); return undefined; }
-    // Discord and TikTok creators are kept as saved; KREO creators are read fresh (they can leave KREO).
-    Promise.all(ids.map((id) => {
+    // Creators are kept as saved; older lists without a saved copy read KREO creators one by one.
+    Promise.all(ids.slice(0, shown).map((id) => {
       const snap = items?.[id];
-      if (snap && snap.source !== "kreo") return Promise.resolve({ ...snap, outreach: db.get("outreach/" + id) || null });
+      if (snap) return Promise.resolve({ ...snap, outreach: db.get("outreach/" + id) || null });
       return api("GET", "/creator-search/" + id).then((r) => ({ ...r.creator, source: "kreo", onKreo: true })).catch(() => ({ id, gone: true }));
     })).then((x) => on && setRows(x));
     return () => { on = false; };
-  }, [ids, items]);
+  }, [ids, items, shown]);
   const rename = async (l) => {
     const name = prompt("Rename the shortlist", l.name);
     if (name?.trim()) await db.set("shortlists/" + l.id, { ...db.get("shortlists/" + l.id), name: name.trim().slice(0, 60) }).catch((e) => toast(e.message));
@@ -408,6 +506,9 @@ function Lists({ lists, open, setOpen, onMessage, onSave }) {
               <div className="cs-grid">{rows.map((c) => c.gone
                 ? <article key={c.id} className="cs-card"><b>No longer on KREO</b><span className="muted">This creator left KREO or was removed.</span><button className="btn sm ghost" type="button" onClick={() => onSave(list, { id: c.id, name: "this creator" })}>Remove from list</button></article>
                 : <Card key={c.id} c={c} lists={lists} onSave={onSave} onMessage={onMessage ? () => onMessage(c) : null} />)}</div>
+            )}
+            {rows && ids.length > shown && (
+              <div className="kcr-pager"><span className="muted">Showing {shown.toLocaleString("en-US")} of {ids.length.toLocaleString("en-US")}</span><button className="btn sm" type="button" onClick={() => setShown(shown + PER_LIST)}>Show more</button></div>
             )}
           </>
         )}

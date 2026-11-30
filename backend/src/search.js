@@ -61,7 +61,9 @@ export function normalizeFilters(f = {}) {
   };
 }
 
-function search(ns, raw) {
+export const searchAll = (ns, raw) => search(ns, raw, Infinity);
+
+function search(ns, raw, max = 200) {
   const f = normalizeFilters(raw);
   const t = f.text.toLowerCase().replace(/^@/, "");
   const between = (v, lo, hi) => (lo == null || (v ?? -1) >= lo) && (hi == null || (v ?? Infinity) <= hi);
@@ -75,7 +77,7 @@ function search(ns, raw) {
   const key = { gmv: (c) => c.gmv30 ?? -1, followers: (c) => c.followers ?? -1, level: (c) => c.level ?? -1, newest: (c) => Date.parse(c.joinedAt || 0) }[f.sort];
   // Real creators first, then samples, each by the chosen order.
   rows.sort((a, b) => (a.sample - b.sample) || key(b) - key(a));
-  return { creators: rows.slice(0, 200), total: rows.length, filters: f, real: rows.filter((c) => !c.sample).length };
+  return { creators: rows.slice(0, max), total: rows.length, filters: f, real: rows.filter((c) => !c.sample).length };
 }
 
 /* ---------- plain words → filters ---------- */

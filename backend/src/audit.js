@@ -58,6 +58,7 @@ export const ACTIONS = {
   "dm.reply": "Replied to DM", "dm.resolve": "Resolved DM", "dm.reopen": "Reopened DM", "creator.link": "Linked TikTok", "creator.unlink": "Unlinked TikTok",
   "onboarding.welcome": "Sent welcome DM", "onboarding.welcome_failed": "Welcome DM failed", "onboarding.welcome_all": "Sent welcome DMs", "onboarding.done": "Finished onboarding",
   "role.give": "Gave role", "role.give_failed": "Role failed",
+  "creators.outreach": "Messaged creator", "creators.list": "Saved to list",
 };
 export const actionLabel = (code) => ACTIONS[code] || String(code).split(".").pop().replace(/_/g, " ");
 

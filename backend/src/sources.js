@@ -11,6 +11,7 @@
  *
  *   GET  /api/creator-search/discord               ?levels=&niches=&minFollowers=&…&text=&sort=
  *   POST /api/creator-search/tiktok                { filters, content, page } → a page of TikTok creators
+ *   POST /api/creator-search/lists                 { items } | { source, filters, content, limit, skip } + { listId } | { name } → save to a shortlist
  *   POST /api/creator-search/discord/<id>/message  { text }
  *   POST /api/creator-search/tiktok/<handle>/message { text, name, avatar, level }
  */
@@ -22,7 +23,7 @@ import { withCruvaMcp } from "./cruvaMcp.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
 import { normalizeLevel, levelOf } from "./levels.js";
 import { getCreator } from "./creators.js";
-import { countOutreach, guardOutreach, logBrandDm, normalizeFilters, saveOutreach } from "./search.js";
+import { countOutreach, guardOutreach, logBrandDm, normalizeFilters, saveOutreach, searchAll } from "./search.js";
 import { hash, rng } from "./rng.js";
 
 const fail = (status, message, code = "bad_request", field) => Object.assign(new Error(message), { status, code, ...(field ? { field } : {}) });
@@ -75,7 +76,7 @@ async function crmByHandle(ns) {
 const between = (v, lo, hi) => (lo == null || (v ?? -1) >= lo) && (hi == null || (v ?? Infinity) <= hi);
 
 /* ---------------------------------------------------------------- Discord */
-async function discordSearch(ns, raw) {
+async function discordSearch(ns, raw, max = 200) {
   const f = normalizeFilters(raw);
   const gid = store.get(ns, "workspace/main")?.guildId;
   if (!gid) return { creators: [], total: 0, filters: f, setup: "Connect your Discord server first (Settings → Discord)." };
@@ -110,7 +111,7 @@ async function discordSearch(ns, raw) {
   const key = { gmv: (c) => c.gmv30 ?? c.yourGmv ?? -1, followers: (c) => c.followers ?? -1, level: (c) => c.level ?? -1, newest: (c) => Date.parse(c.joinedServer || 0) || 0 }[f.sort];
   hits.sort((a, b) => key(b) - key(a) || Boolean(b.tiktok) - Boolean(a.tiktok) || a.name.localeCompare(b.name));
   return {
-    creators: hits.slice(0, 200), total: hits.length, filters: f,
+    creators: hits.slice(0, max), total: hits.length, filters: f,
     server: g?.guildName || "", members: members.length, linked: rows.filter((c) => c.tiktok).length,
     note: doc?.allowed === false ? "Your bot can’t list everyone in the server: turn on Server Members Intent for it in the Discord Developer Portal." : null,
   };
@@ -187,12 +188,12 @@ export function parseCruva(text) {
   return out;
 }
 
-const cache = new Map(); // ns|args → { at, value }
-async function cruvaSearch(ns, key, args) {
-  const id = ns + "|" + JSON.stringify(args);
+const cache = new Map(); // ns|tool|args → { at, value }
+function cruvaCall(ns, key, tool, args) {
+  const id = ns + "|" + tool + "|" + JSON.stringify(args);
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value;
-  const value = withCruvaMcp(key, (call) => call("ai_search_creators", args));
+  const value = withCruvaMcp(key, (call) => call(tool, args));
   cache.set(id, { at: Date.now(), value });
   value.catch(() => cache.delete(id));
   if (cache.size > 300) cache.delete(cache.keys().next().value);
@@ -205,45 +206,129 @@ async function shopOf(ns) {
   return shops.find((s) => s.id === ws.shopId) || shops[0] || null;
 }
 
+/** "of N": Cruva's count_only answer is a sentence with the number in it. */
+const countOf = (text) => {
+  const m = /(\d[\d,]*)/.exec(String(text || ""));
+  return m ? Number(m[1].replace(/,/g, "")) : null;
+};
+
+/** One page of TikTok creators as raw rows: { rows, more, total, live, shop }. Live through Cruva, or samples. */
+async function tiktokPage(ns, f, content, page, size = PAGE, withTotal = false) {
+  const key = cruvaKeyFor(ns);
+  if (!key) {
+    const s = sampleTiktok(f, content, page, size);
+    return { ...s, live: false, shop: null };
+  }
+  const shop = await shopOf(ns);
+  if (!shop) throw fail(409, "Your Cruva account has no TikTok Shop connected, so there’s nothing to search from.", "no_shop");
+  const args = { ...cruvaArgs(shop.id, f, content, page), page_size: size };
+  try {
+    const [text, count] = await Promise.all([
+      cruvaCall(ns, key, "ai_search_creators", args),
+      withTotal ? cruvaCall(ns, key, "ai_search_creators", { ...args, page: 1, page_size: 1, count_only: true }).catch(() => null) : null,
+    ]);
+    return { rows: parseCruva(text), more: /more results available/i.test(text), total: count == null ? null : countOf(count), live: true, shop };
+  } catch (e) {
+    console.error("[tiktok search]", e.message);
+    throw fail(502, "Cruva’s creator search didn’t answer. Try again in a moment.", "cruva_error");
+  }
+}
+
+function tiktokCreator(ns, r, live, inServer) {
+  const k = kreoByHandle(r.handle);
+  const m = inServer.get(r.handle);
+  return {
+    id: "tt-" + r.handle, source: "tiktok", sample: !live, name: r.name, tiktok: r.handle, avatar: r.avatar,
+    level: r.level ?? (r.gmv30 != null ? levelOf(r.gmv30) : null), followers: r.followers, gmv30: r.gmv30, engagement: r.engagement,
+    categories: r.categories, videos: r.videos, email: r.email,
+    kreoId: k?.id || null, memberId: m?.id || null, inServer: Boolean(m), onKreo: Boolean(k),
+    outreach: store.get(ns, "outreach/tt-" + r.handle) || (k && store.get(ns, "outreach/" + k.id)) || (m && store.get(ns, "outreach/" + m.id)) || null,
+  };
+}
+
 async function tiktokSearch(ns, body) {
   const f = normalizeFilters(body?.filters || {});
   const content = String(body?.content || "").trim().slice(0, 120);
   const page = Math.max(1, Math.min(50, Number(body?.page) || 1));
-  const key = cruvaKeyFor(ns);
-  let rows, more, live = Boolean(key), shop = null;
-  if (key) {
-    shop = await shopOf(ns);
-    if (!shop) throw fail(409, "Your Cruva account has no TikTok Shop connected, so there’s nothing to search from.", "no_shop");
-    let text;
-    try {
-      text = await cruvaSearch(ns, key, cruvaArgs(shop.id, f, content, page));
-    } catch (e) {
-      console.error("[tiktok search]", e.message);
-      throw fail(502, "Cruva’s creator search didn’t answer. Try again in a moment.", "cruva_error");
-    }
-    rows = parseCruva(text);
-    more = /more results available/i.test(text);
-  } else {
-    ({ rows, more } = sampleTiktok(f, content, page));
-  }
+  const { rows, more, total, live, shop } = await tiktokPage(ns, f, content, page, PAGE, true);
   const inServer = serverHandles(ns);
-  const creators = rows.map((r) => {
-    const k = kreoByHandle(r.handle);
-    const m = inServer.get(r.handle);
-    return {
-      id: "tt-" + r.handle, source: "tiktok", sample: !live, name: r.name, tiktok: r.handle, avatar: r.avatar,
-      level: r.level ?? (r.gmv30 != null ? levelOf(r.gmv30) : null), followers: r.followers, gmv30: r.gmv30, engagement: r.engagement,
-      categories: r.categories, videos: r.videos, email: r.email,
-      kreoId: k?.id || null, memberId: m?.id || null, inServer: Boolean(m), onKreo: Boolean(k),
-      outreach: store.get(ns, "outreach/tt-" + r.handle) || (k && store.get(ns, "outreach/" + k.id)) || (m && store.get(ns, "outreach/" + m.id)) || null,
-    };
-  });
+  const creators = rows.map((r) => tiktokCreator(ns, r, live, inServer));
   const sortKey = { followers: (c) => c.followers ?? -1, level: (c) => c.level ?? -1 }[f.sort];
   if (sortKey) creators.sort((a, b) => sortKey(b) - sortKey(a));
   return {
-    creators, page, more, filters: f, content, live, shop: shop?.name || null, region: shop?.region || null,
+    creators, page, more, total: total ?? null, perPage: PAGE, filters: f, content, live, shop: shop?.name || null, region: shop?.region || null,
     note: f.countries.length ? `TikTok results come from your shop’s market${shop?.region ? ` (${shop.region.toUpperCase()})` : ""}; the country filter applies to Discord and KREO only.` : null,
   };
+}
+
+/* ---------------------------------------------------------------- saving results to a list (like "Add to list") */
+export const LIST_CAP = { tiktok: 1000, discord: 5000, kreo: 5000 };
+const LIST_MAX = 5000; // creators one shortlist can hold
+
+/** What a shortlist keeps about a creator: enough to show the card and message them later. */
+const slim = (c) => Object.fromEntries(Object.entries({
+  id: c.id, source: c.source, name: c.name, user: c.user, tiktok: c.tiktok, avatar: c.avatar, level: c.level, followers: c.followers,
+  gmv30: c.gmv30, engagement: c.engagement, yourGmv: c.yourGmv, niche: c.niche, country: c.country, categories: (c.categories || []).slice(0, 3),
+  roles: (c.roles || []).slice(0, 3), email: c.email, sample: c.sample, kreoId: c.kreoId, memberId: c.memberId, inServer: c.inServer, onKreo: c.onKreo,
+}).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
+
+/** Every creator a search matches (not just one page), up to `limit`. */
+async function collect(ns, source, f, content, limit) {
+  if (source === "discord") return (await discordSearch(ns, f, Infinity)).creators.slice(0, limit);
+  if (source === "kreo") return searchAll(ns, f).creators.slice(0, limit).map((c) => ({ ...c, source: "kreo", onKreo: true }));
+  const inServer = serverHandles(ns);
+  const out = [];
+  for (let page = 1; out.length < limit && page <= Math.ceil(LIST_CAP.tiktok / 100); page++) {
+    const { rows, more, live } = await tiktokPage(ns, f, content, page, 100);
+    out.push(...rows.map((r) => tiktokCreator(ns, r, live, inServer)));
+    if (!more || !rows.length) break;
+  }
+  return out.slice(0, limit);
+}
+
+/**
+ * Save creators to a shortlist: the ones picked on the page (`items`), or every result of the search (`source`,
+ * `filters`, `content`) up to `limit`. `skip` leaves out creators already contacted, already selling for the brand,
+ * or already on one of its lists. Adds to `listId`, or makes a new list called `name`.
+ */
+async function saveToList(ns, user, body) {
+  if (user.role === "Viewer") throw fail(403, "Your role can’t change shortlists. Ask the workspace owner.", "forbidden");
+  const source = ["discord", "kreo", "tiktok"].includes(body?.source) ? body.source : null;
+  const picked = Array.isArray(body?.items) ? body.items.filter((c) => c && typeof c.id === "string").slice(0, LIST_MAX) : null;
+  if (!picked && !source) throw fail(400, "Pick creators, or search first.", "bad_request");
+  const lists = store.list(ns, "shortlists");
+  const target = body?.listId ? lists.find((l) => l.id === body.listId) : null;
+  if (body?.listId && !target) throw fail(404, "That list doesn’t exist any more.", "not_found", "listId");
+  const name = String(body?.name || "").trim().slice(0, 60);
+  if (!target && !name) throw fail(400, "Give the list a name.", "bad_request", "name");
+  const limit = Math.max(1, Math.min(Number(body?.limit) || LIST_CAP[source] || 100, picked ? LIST_MAX : LIST_CAP[source]));
+
+  let rows = picked ? picked.map((c) => ({ ...c, source: ["discord", "kreo", "tiktok"].includes(c.source) ? c.source : "kreo" })) : await collect(ns, source, normalizeFilters(body.filters || {}), String(body.content || "").trim().slice(0, 120), body.skip ? LIST_CAP[source] : limit);
+  const found = rows.length;
+  let skipped = 0;
+  if (body?.skip) {
+    const onLists = new Set(lists.flatMap((l) => l.creators || []));
+    const crm = await crmByHandle(ns);
+    const contacted = (c) => [c.id, c.kreoId, c.memberId, c.tiktok && "tt-" + c.tiktok].some((id) => id && store.get(ns, "outreach/" + id));
+    const sold = (c) => (c.yourGmv || 0) > 0 || (c.tiktok && (crm.get(String(c.tiktok).toLowerCase())?.gmv || 0) > 0);
+    const keep = rows.filter((c) => !(onLists.has(c.id) || contacted(c) || sold(c)));
+    skipped = rows.length - keep.length;
+    rows = keep;
+  }
+  rows = rows.slice(0, limit);
+
+  const id = target?.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const cur = target || { name, creators: [], items: {}, createdAt: now(), by: user.name };
+  const have = new Set(cur.creators || []);
+  const fresh = rows.filter((c) => !have.has(c.id));
+  if ((cur.creators || []).length + fresh.length > LIST_MAX) throw fail(400, `A list can hold up to ${LIST_MAX.toLocaleString("en-US")} creators. Save to a new list instead.`, "too_many", "limit");
+  const items = { ...(cur.items || {}) };
+  for (const c of fresh) items[c.id] = slim(c);
+  const doc = { ...cur, id: undefined, creators: [...(cur.creators || []), ...fresh.map((c) => c.id)], items, updatedAt: now() };
+  delete doc.id;
+  store.set(ns, "shortlists/" + id, doc);
+  audit.log(ns, audit.actorOf(user), { category: "creators", action: "creators.list", label: doc.name, summary: `Saved ${fresh.length} creator${fresh.length === 1 ? "" : "s"} to the list “${doc.name}”${skipped ? ` (skipped ${skipped} already contacted, selling for you or on a list)` : ""}` });
+  return { listId: id, name: doc.name, added: fresh.length, already: rows.length - fresh.length, skipped, found, total: doc.creators.length };
 }
 
 async function messageTiktok(ns, user, handle, body) {
@@ -281,7 +366,7 @@ const TOPICS = [
   ["Pet Supplies", "pets dog cat puppy"], ["Womenswear & Underwear", "fashion outfits try on haul style"], ["Baby & Maternity", "baby mom parenting toddler kids"],
 ];
 let SAMPLES = null;
-function sampleTiktok(f, content, page) {
+function sampleTiktok(f, content, page, size = PAGE) {
   SAMPLES ||= Array.from({ length: 90 }, (_, i) => {
     const r = rng(hash("tiktok-sample-" + i));
     const [cat, words] = TOPICS[i % TOPICS.length];
@@ -303,16 +388,17 @@ function sampleTiktok(f, content, page) {
     (!f.levels.length || f.levels.includes(c.level)) &&
     between(c.followers, f.minFollowers, f.maxFollowers) && between(c.gmv30, f.minGmv, f.maxGmv) &&
     (!t || c.handle.includes(t))).sort((a, b) => b.gmv30 - a.gmv30);
-  return { rows: hits.slice((page - 1) * PAGE, page * PAGE), more: hits.length > page * PAGE };
+  return { rows: hits.slice((page - 1) * size, page * size), more: hits.length > page * size, total: hits.length };
 }
 
 /* ---------------------------------------------------------------- routes */
-export const isSourcePath = (p) => /^\/api\/creator-search\/(discord|tiktok)(\/|$)/.test(p);
+export const isSourcePath = (p) => /^\/api\/creator-search\/(discord|tiktok|lists)(\/|$)/.test(p);
 
 export async function sourcesRoute({ p, m, user, url, readJson }) {
   const ns = user.workspace;
   if (p === "/api/creator-search/discord" && m === "GET") return discordSearch(ns, Object.fromEntries(url.searchParams));
   if (p === "/api/creator-search/tiktok" && m === "POST") return tiktokSearch(ns, await readJson());
+  if (p === "/api/creator-search/lists" && m === "POST") return saveToList(ns, user, await readJson());
   const msg = /^\/api\/creator-search\/(discord|tiktok)\/([\w.@-]{1,40})\/message$/.exec(p);
   if (msg && m === "POST") {
     if (user.role === "Viewer") throw fail(403, "Your role can’t message creators. Ask the workspace owner.", "forbidden");
