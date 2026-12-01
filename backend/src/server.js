@@ -11,6 +11,7 @@
  *   GET  /api/media/<id>.png                     a generated card image (public, unguessable id)
  *   GET  /api/kreo-connection                    is the official KREO bot in this workspace's server? + its add link
  *   /api/kreo/*                                the official KREO bot (platform admins only, see kreo.js)
+ *   /api/euka                                  Euka connection for TikTok Shop DMs (see euka.js); /api/euka/callback is public
  *   GET|POST /api/join/<token>                 the creator join page behind KREO's invite button (public, see creators.js)
  *   /api/kreo/creators, /api/kreo/invite       the KREO creator database (platform admins only, see creators.js)
  *   /api/creator-search                        AI creator search + outreach, for brands: KREO (search.js), Discord and TikTok (sources.js)
@@ -31,7 +32,8 @@ import * as audit from "./audit.js";
 import { isPlatformAdmin, kreoConnection, kreoRoute, onKreoEvent, startKreo } from "./kreo.js";
 import { creatorsRoute, joinRoute, startCreatorRefresh } from "./creators.js";
 import { searchRoute } from "./search.js";
-import { isSourcePath, sourcesRoute } from "./sources.js";
+import { isSourcePath, sourcesRoute, startEukaSync } from "./sources.js";
+import { eukaCallback, eukaRoute } from "./euka.js";
 
 /** Record a sign-in or sign-up in the workspace's audit log, then hand the user back. `action` is auth.signin, auth.signup or auth.join. */
 function signedIn(user, action, label, how) {
@@ -154,6 +156,12 @@ async function route(req, res) {
   // The join page behind KREO’s invite button. No account: the signed link says who the creator is.
   if (p.startsWith("/api/join/")) return send(res, 200, await joinRoute({ p, m, readJson: () => readJson(req) }));
 
+  // Euka sends the brand back here after they sign in (the one-time state says which workspace).
+  if (p === "/api/euka/callback" && m === "GET") {
+    res.writeHead(302, { Location: await eukaCallback(url), "Cache-Control": "no-store" });
+    return res.end();
+  }
+
   const user = auth.user(req);
   if (!user) throw fail(401, "Sign in first.", "signed_out");
   const ns = user.workspace;
@@ -170,6 +178,8 @@ async function route(req, res) {
 
   // The official KREO bot: separate from the brand bot, controlled by the platform admins only.
   // KREO AI creator search: every signed-in brand user (messaging needs owner, admin or moderator).
+  // Euka (TikTok Shop DMs): connect, pick the brand, disconnect.
+  if (p === "/api/euka" || p.startsWith("/api/euka/")) return send(res, 200, await eukaRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
   if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req) }));
@@ -386,5 +396,6 @@ gateway.start(onEvent).then((started) => {
 startKreo();
 // Joined KREO creators: re-read their numbers from the CRM once a day.
 startCreatorRefresh();
+startEukaSync();
 // Bring each workspace's channels and member list up to date.
 if (discord.configured()) for (const { ns, ws } of store.workspaces()) if (ws.guildId) startJob(ns, "sync");

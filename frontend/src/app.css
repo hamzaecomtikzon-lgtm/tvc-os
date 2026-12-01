@@ -1181,3 +1181,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .atl-limit input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: 0 1px 4px rgba(16, 24, 40, .25); cursor: pointer; }
 .atl-limit input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: 0 1px 4px rgba(16, 24, 40, .25); cursor: pointer; }
 .atl-ticks { display: flex; justify-content: space-between; font-size: var(--text-micro); color: var(--color-text-muted); }
+
+/* ---------- Euka (TikTok Shop DMs) ---------- */
+.euka .h h3 { display: flex; align-items: center; gap: 8px; }
+.euka-mk { width: 22px; height: 22px; border-radius: 6px; background: #8bd450; color: #13240a; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.cs-ttreply { display: flex; gap: 8px; align-items: flex-end; margin: 6px 0 10px; max-width: 640px; }
+.cs-ttreply textarea { flex: 1; min-height: 44px; resize: vertical; }

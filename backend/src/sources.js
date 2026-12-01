@@ -20,6 +20,7 @@ import { discord, DiscordError } from "./discord.js";
 import * as audit from "./audit.js";
 import { crmFor, cruvaKeyFor } from "./crm.js";
 import { withCruvaMcp } from "./cruvaMcp.js";
+import { eukaConnected, eukaReplies, eukaReply, eukaSendDm } from "./euka.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
 import { normalizeLevel, levelOf } from "./levels.js";
 import { getCreator } from "./creators.js";
@@ -334,15 +335,36 @@ async function saveToList(ns, user, body) {
 async function messageTiktok(ns, user, handle, body) {
   handle = cleanHandle(handle);
   if (!HANDLE.test(handle)) throw fail(400, "That isn’t a TikTok handle.", "bad_request");
+  const viaEuka = eukaConnected(ns);
   const key = cruvaKeyFor(ns);
-  if (!key) throw fail(400, "Connect Cruva in Settings → CRM to message TikTok creators from your shop. These are sample creators.", "no_cruva");
+  if (!viaEuka && !key) throw fail(400, "Connect Euka (or Cruva) in Settings → CRM to send TikTok Shop DMs.", "no_sender");
   const name = String(body?.name || handle).slice(0, 80);
   const text = guardOutreach(ns, "tt-" + handle, name, body?.text);
   if (/\[[a-z_ ]+\]|\{\{[^}]*\}\}/i.test(text)) throw fail(400, "Write their real name instead of a placeholder like [name].", "bad_request", "text");
+  const c = { id: "tt-" + handle, discordName: name, avatar: body?.avatar || null, tiktok: handle, level: Number.isInteger(body?.level) ? body.level : null, niche: "" };
+  const prev = store.get(ns, "outreach/tt-" + handle);
+  countOutreach(ns);
+
+  if (viaEuka) {
+    const brand = store.get(ns, "integrations/euka")?.brandName || "your shop";
+    try {
+      const r = await eukaSendDm(ns, { handle, name, text, memberId: prev?.eukaMemberId });
+      if (!r.ok) throw new Error(r.error);
+      const o = saveOutreach(ns, c, { status: "messaged", via: "euka", source: "tiktok", text, by: user.name, at: now(), error: null, shop: brand, eukaMemberId: r.memberId, eukaTaskId: r.taskId }, { what: `${user.name} sent a TikTok Shop DM through Euka (${brand})${r.queued ? ", queued" : ""}` });
+      audit.log(ns, audit.actorOf(user), { category: "creators", action: "creators.outreach", label: "@" + handle, summary: `Sent @${handle} a TikTok Shop DM through Euka (${brand})` });
+      return { ok: true, outreach: o, result: r.queued
+        ? `Euka queued the TikTok Shop DM to @${handle} from ${brand}. It goes out in a moment; replies show up here and in your Euka inbox.`
+        : `Sent to @${handle} as a TikTok Shop DM from ${brand}, through Euka. Replies show up here and in your Euka inbox.` };
+    } catch (e) {
+      if (e.code === "euka_expired" || e.code === "euka_off") throw e;
+      const error = "TikTok Shop DM through Euka didn’t go out: " + e.message;
+      const o = saveOutreach(ns, c, { status: "failed", via: "euka", source: "tiktok", text, by: user.name, at: now(), error }, { what: "Couldn’t deliver: " + error });
+      return { ok: false, outreach: o, result: error };
+    }
+  }
+
   const shop = await shopOf(ns);
   if (!shop) throw fail(409, "Your Cruva account has no TikTok Shop connected.", "no_shop");
-  const c = { id: "tt-" + handle, discordName: name, avatar: body?.avatar || null, tiktok: handle, level: Number.isInteger(body?.level) ? body.level : null, niche: "" };
-  countOutreach(ns);
   try {
     const out = await withCruvaMcp(key, (call) => call("send_dm", { shop_id: shop.id, handle, message: text }));
     if (/\b(error|failed|couldn.t|cannot|not found|unable)\b/i.test(out) && !/\bsent\b/i.test(out)) throw new Error(out.slice(0, 200));
@@ -354,6 +376,49 @@ async function messageTiktok(ns, user, handle, body) {
     const o = saveOutreach(ns, c, { status: "failed", via: "tiktok", source: "tiktok", text, by: user.name, at: now(), error }, { what: "Couldn’t deliver: " + error });
     return { ok: false, outreach: o, result: error };
   }
+}
+
+/** Answer a creator on their TikTok DM thread (Euka), from the Outreach tab. */
+async function replyTiktok(ns, user, handle, body) {
+  handle = cleanHandle(handle);
+  const o = store.get(ns, "outreach/tt-" + handle);
+  if (!o?.eukaThreadId) throw fail(404, "There’s no TikTok conversation with this creator yet.", "not_found");
+  const text = String(body?.text || "").trim();
+  if (!text) throw fail(400, "Write a reply first.", "bad_request", "text");
+  if (text.length > 1500) throw fail(400, "Keep it under 1,500 characters.", "bad_request", "text");
+  await eukaReply(ns, o.eukaThreadId, text);
+  const next = { ...o, updatedAt: now(), replies: [...(o.replies || []), { at: now(), text, to: "you", by: user.name }].slice(-40), history: [...(o.history || []), { at: now(), what: `${user.name} replied on TikTok` }].slice(-50) };
+  store.set(ns, "outreach/tt-" + handle, next);
+  return { ok: true, outreach: next };
+}
+
+/** Pick up creators' answers to TikTok DMs sent through Euka. */
+export async function syncEukaReplies(ns) {
+  if (!eukaConnected(ns)) return { checked: 0, replied: 0 };
+  const open = store.list(ns, "outreach", (o) => o.via === "euka" && o.eukaMemberId && ["messaged", "replied"].includes(o.status) && Date.now() - Date.parse(o.at || 0) < 45 * 864e5);
+  if (!open.length) return { checked: 0, replied: 0 };
+  const found = await eukaReplies(ns, open.map((o) => o.eukaMemberId));
+  let replied = 0;
+  for (const r of found) {
+    const o = open.find((x) => x.eukaMemberId === r.memberId);
+    if (!o || !r.text) continue;
+    const theirs = (o.replies || []).filter((x) => x.to !== "you");
+    if (theirs.at(-1)?.text === r.text) { if (!o.eukaThreadId) store.set(ns, "outreach/" + o.id, { ...o, eukaThreadId: r.threadId }); continue; }
+    const { id, ...doc } = o;
+    store.set(ns, "outreach/" + id, { ...doc, status: "replied", repliedAt: now(), eukaThreadId: r.threadId, updatedAt: now(), replies: [...(o.replies || []), { at: r.at || now(), text: r.text, to: "tiktok" }].slice(-40), history: [...(o.history || []), { at: now(), what: "Replied on TikTok" }].slice(-50) });
+    replied++;
+  }
+  return { checked: open.length, replied };
+}
+
+/** Every 5 minutes, for every workspace with Euka connected. */
+export function startEukaSync() {
+  const run = async () => {
+    for (const { ns } of store.workspaces()) {
+      try { await syncEukaReplies(ns); } catch (e) { console.error("[euka sync]", ns, e.message); }
+    }
+  };
+  setInterval(run, 5 * 60_000).unref();
 }
 
 /* ---------------------------------------------------------------- sample TikTok creators (no Cruva key) */
@@ -399,6 +464,12 @@ export async function sourcesRoute({ p, m, user, url, readJson }) {
   if (p === "/api/creator-search/discord" && m === "GET") return discordSearch(ns, Object.fromEntries(url.searchParams));
   if (p === "/api/creator-search/tiktok" && m === "POST") return tiktokSearch(ns, await readJson());
   if (p === "/api/creator-search/lists" && m === "POST") return saveToList(ns, user, await readJson());
+  if (p === "/api/creator-search/tiktok/sync" && m === "POST") return syncEukaReplies(ns);
+  const reply = /^\/api\/creator-search\/tiktok\/([\w.@-]{1,40})\/reply$/.exec(p);
+  if (reply && m === "POST") {
+    if (user.role === "Viewer") throw fail(403, "Your role can’t message creators. Ask the workspace owner.", "forbidden");
+    return replyTiktok(ns, user, reply[1], await readJson());
+  }
   const msg = /^\/api\/creator-search\/(discord|tiktok)\/([\w.@-]{1,40})\/message$/.exec(p);
   if (msg && m === "POST") {
     if (user.role === "Viewer") throw fail(403, "Your role can’t message creators. Ask the workspace owner.", "forbidden");

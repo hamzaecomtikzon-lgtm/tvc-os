@@ -4,6 +4,7 @@ import { api } from "../services/api.js";
 import { db, useDb } from "../services/db.js";
 import { Dialog, Empty, Ico, PageHead, Pop, Skel } from "../components/ui.jsx";
 import { LEVELS, LevelPill } from "../lib/levels.jsx";
+import { useEuka } from "../components/EukaConnect.jsx";
 
 const NICHES = ["Health & wellness", "Beauty & skincare", "Fashion", "Fitness", "Food & drink", "Home & kitchen", "Tech & gadgets", "Pets", "Baby & kids", "Lifestyle", "Other"];
 const COUNTRIES = [["US", "United States"], ["GB", "United Kingdom"], ["CA", "Canada"], ["AU", "Australia"], ["DE", "Germany"], ["FR", "France"], ["IT", "Italy"], ["ES", "Spain"], ["MX", "Mexico"], ["BR", "Brazil"], ["PH", "Philippines"], ["MY", "Malaysia"], ["ID", "Indonesia"], ["TH", "Thailand"], ["VN", "Vietnam"], ["SG", "Singapore"], ["PK", "Pakistan"], ["IN", "India"], ["AE", "United Arab Emirates"], ["SA", "Saudi Arabia"]];
@@ -44,7 +45,7 @@ const ago = (iso) => {
 const country = (c) => COUNTRIES.find(([x]) => x === c)?.[1] || c || "";
 const toQuery = (f) => new URLSearchParams(Object.entries({ ...f, levels: f.levels.join(","), niches: f.niches.join(","), countries: f.countries.join(","), samples: f.samples ? "1" : "0" }).filter(([, v]) => v !== "" && v != null));
 const PER_LIST = 48;
-const HOW = { brand: "Your bot", kreo: "KREO intro", tiktok: "TikTok DM" };
+const HOW = { brand: "Your bot", kreo: "KREO intro", tiktok: "TikTok DM", euka: "TikTok DM (Euka)" };
 const FOUND = { discord: "Discord", tiktok: "TikTok", kreo: "KREO" };
 
 /**
@@ -265,6 +266,7 @@ export default function CreatorSearch() {
 
 /** One line above the results: what this source searched and anything to fix. */
 function SourceInfo({ src, data, go }) {
+  const euka = useEuka();
   if (src === "discord") {
     if (data.setup) return <p className="cs-info warn"><Ico name="server" /><span>{data.setup}</span></p>;
     return (
@@ -272,9 +274,10 @@ function SourceInfo({ src, data, go }) {
     );
   }
   if (src === "tiktok") {
+    const sender = euka.on ? <>Messages go out as TikTok Shop DMs through <b>Euka</b> ({euka.conn.brandName}).</> : data.live ? "Messages go out as TikTok Shop DMs from that shop." : null;
     return data.live
-      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. Messages go out as TikTok Shop DMs from that shop.{data.note ? " " + data.note : ""}</span></p>
-      : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop and message them from your shop.</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect Cruva</button></p>;
+      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + data.note : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
+      : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop.{euka.on ? <> DMs will go out through Euka ({euka.conn.brandName}).</> : " Connect Euka to send them TikTok Shop DMs."}</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect</button></p>;
   }
   return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join KREO.</span></p> : null;
 }
@@ -404,7 +407,7 @@ function AddToList({ src, picked, total, lists, filters, content, onClose, onSav
 }
 
 /** How a message can reach this creator: [{ key, path, body, icon, label, about }], best first. */
-function routesFor(c, server) {
+function routesFor(c, server, euka) {
   const srv = server ? <b>{server}</b> : "your server";
   const bot = (id) => ({ key: "discord", path: `/creator-search/discord/${id}/message`, icon: "chat", label: "Your bot on Discord", about: <>{c.name} is in {srv}, so your bot DMs them. Replies show up in Onboarding & DMs.</> });
   const viaKreo = (id, inServer) => ({
@@ -415,7 +418,10 @@ function routesFor(c, server) {
   });
   if (c.source === "discord") return [bot(c.id)];
   if (c.source === "tiktok") {
-    const r = [{ key: "tiktok", path: `/creator-search/tiktok/${c.tiktok}/message`, body: { name: c.name, avatar: c.avatar, level: c.level }, icon: "send", label: "TikTok Shop DM", about: <>Sent from your TikTok Shop through Cruva, to <b>@{c.tiktok}</b>. Their reply arrives in your TikTok Shop / Cruva inbox.</> }];
+    const r = [{ key: "tiktok", path: `/creator-search/tiktok/${c.tiktok}/message`, body: { name: c.name, avatar: c.avatar, level: c.level }, icon: "send", label: euka?.on ? "TikTok Shop DM (Euka)" : "TikTok Shop DM",
+      about: euka?.on
+        ? <>Sent to <b>@{c.tiktok}</b> as a TikTok Shop DM from <b>{euka.conn.brandName}</b>, through your Euka inbox. Their reply shows up in Outreach (and in Euka).</>
+        : <>Sent from your TikTok Shop through Cruva, to <b>@{c.tiktok}</b>. Their reply arrives in your TikTok Shop / Cruva inbox. Connect Euka in Settings → CRM to send through Euka instead.</> }];
     if (c.memberId) r.push(bot(c.memberId));
     else if (c.kreoId) r.push(viaKreo(c.kreoId, false));
     return r;
@@ -425,7 +431,8 @@ function routesFor(c, server) {
 
 function MessageDialog({ c, onClose, onSent }) {
   const { user, guild } = useApp();
-  const routes = routesFor(c, guild?.guildName);
+  const euka = useEuka();
+  const routes = routesFor(c, guild?.guildName, euka);
   const [via, setVia] = useState(routes[0].key);
   const route = routes.find((r) => r.key === via) || routes[0];
   const first = (c.name || "").split(" ")[0];
@@ -518,12 +525,26 @@ function Lists({ lists, open, setOpen, onMessage, onSave }) {
 }
 
 function Outreach({ rows }) {
-  const { go } = useApp();
+  const { go, toast, user } = useApp();
   const [open, setOpen] = useState(null);
+  const [checking, setChecking] = useState(false);
   if (!rows.length) return <Empty title="No outreach yet">Message a creator from the results. Every message, join and reply is tracked here.</Empty>;
   const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, rows.filter((r) => r.status === k).length]));
+  const viaEuka = rows.some((o) => o.via === "euka");
+  const check = async () => {
+    setChecking(true);
+    try {
+      const r = await api("POST", "/creator-search/tiktok/sync");
+      toast(r.replied ? `${r.replied} new TikTok repl${r.replied === 1 ? "y" : "ies"}` : "No new TikTok replies yet");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setChecking(false);
+    }
+  };
   return (
     <>
+      {viaEuka && <div className="kb-row" style={{ marginBottom: 10 }}><span className="muted" style={{ marginRight: "auto", fontSize: "var(--text-small)" }}>TikTok replies (through Euka) are checked every 5 minutes.</span><button className="btn sm" type="button" disabled={checking} onClick={check}><Ico name="redo" />{checking ? "Checking…" : "Check TikTok replies"}</button></div>}
       <div className="kb-facts kcr-facts" style={{ marginBottom: 12 }}>
         <div><span>Reached out</span><b>{rows.length}</b></div>
         <div><span>Joined your server</span><b>{counts.joined + rows.filter((r) => r.status === "replied" && r.joinedServerAt).length}</b></div>
@@ -542,16 +563,17 @@ function Outreach({ rows }) {
                 <td>{HOW[o.via] || o.via}</td>
                 <td>{o.by || "–"}</td>
                 <td className="muted">{ago(o.updatedAt)}</td>
-                <td className="cs-reply">{o.replies?.length ? "“" + o.replies.at(-1).text + "”" : o.error ? <span className="muted">{o.error}</span> : <span className="muted">{o.via === "tiktok" ? "Replies arrive in your TikTok Shop inbox" : "–"}</span>}</td>
+                <td className="cs-reply">{theirs(o) ? "“" + theirs(o).text + "”" : o.error ? <span className="muted">{o.error}</span> : <span className="muted">{o.via === "tiktok" ? "Replies arrive in your TikTok Shop inbox" : o.via === "euka" ? "Waiting for a reply on TikTok" : "–"}</span>}</td>
               </tr>
               {open === o.id && (
                 <tr className="cs-hist"><td colSpan={7}>
                   <b>Your message</b><p>{o.text}</p>
                   <b>Timeline</b>
                   <ul>{(o.history || []).map((h, i) => <li key={i}><span className="muted">{new Date(h.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span> {h.what}</li>)}</ul>
-                  {o.replies?.length > 0 && <><b>Replies</b><ul>{o.replies.map((r, i) => <li key={i}><span className="muted">{ago(r.at)} · to {r.to === "kreo" ? "KREO" : "your bot"}</span> {r.text}</li>)}</ul></>}
+                  {o.replies?.length > 0 && <><b>{o.via === "euka" ? "Conversation" : "Replies"}</b><ul>{o.replies.map((r, i) => <li key={i}><span className="muted">{ago(r.at)} · {REPLY_TO[r.to] || "to your bot"}{r.by ? " · " + r.by : ""}</span> {r.text}</li>)}</ul></>}
+                  {o.via === "euka" && o.eukaThreadId && user.role !== "Viewer" && <TiktokReply o={o} />}
                   {(o.via === "brand" || o.joinedServerAt || o.replies?.some((r) => r.to === "brand")) && <button className="btn sm" type="button" onClick={() => go("onboarding", { ob: "inbox", dm: o.id })}><Ico name="chat" />Open the conversation</button>}
-                  {o.via === "tiktok" && <a className="btn sm" href={`https://www.tiktok.com/@${o.tiktok}`} target="_blank" rel="noreferrer"><Ico name="external" />Open @{o.tiktok} on TikTok</a>}
+                  {(o.via === "tiktok" || o.via === "euka") && <a className="btn sm" href={`https://www.tiktok.com/@${o.tiktok}`} target="_blank" rel="noreferrer"><Ico name="external" />Open @{o.tiktok} on TikTok</a>}
                 </td></tr>
               )}
             </Fragment>
@@ -559,5 +581,36 @@ function Outreach({ rows }) {
         </tbody>
       </table></div>
     </>
+  );
+}
+
+const REPLY_TO = { kreo: "to KREO", brand: "to your bot", tiktok: "on TikTok", you: "you, on TikTok" };
+/** The creator's latest message (not one of ours). */
+const theirs = (o) => (o.replies || []).filter((r) => r.to !== "you").at(-1) || null;
+
+/** Answer a creator on their TikTok DM thread (through Euka), right from the Outreach tab. */
+function TiktokReply({ o }) {
+  const { toast } = useApp();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    try {
+      await api("POST", `/creator-search/tiktok/${o.tiktok}/reply`, { text });
+      setText("");
+      toast(`Replied to @${o.tiktok} on TikTok`);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="cs-ttreply" onClick={(e) => e.stopPropagation()}>
+      <textarea className="input" rows={2} maxLength={1500} placeholder={`Reply to @${o.tiktok} on TikTok…`} value={text} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+      <button className="btn primary sm" type="button" disabled={busy || !text.trim()} onClick={send}><Ico name="send" />{busy ? "Sending…" : "Reply"}</button>
+    </div>
   );
 }

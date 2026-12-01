@@ -47,6 +47,9 @@ function decrypt(enc) {
   d.setAuthTag(tag);
   return Buffer.concat([d.update(body), d.final()]).toString("utf8");
 }
+/** Encrypt / decrypt other server-side secrets (e.g. Euka sign-in tokens) with the same key. */
+export const seal = (text) => encrypt(text);
+export const unseal = (enc) => decrypt(enc);
 
 const q = {
   get: sql.prepare("SELECT provider, enc, last4, shops, connected_at FROM crm_keys WHERE ns = ?"),
