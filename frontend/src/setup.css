@@ -214,3 +214,26 @@ button.k-cat { cursor: pointer; }
 .k-tplbar { align-items: center; flex-wrap: wrap; }
 .k-tplbar b { color: var(--color-heading); font-weight: 600; }
 @media (max-width: 640px) { .k-tpl-grid { grid-template-columns: 1fr; } }
+
+/* Step 1: your brand */
+.k-opt { font-weight: 400; font-size: var(--text-micro); color: var(--color-text-subtle); margin-left: 6px; }
+.k-logo { width: 96px; height: 64px; border-radius: var(--radius-xl); border: 1px dashed var(--color-border-strong); display: grid; place-items: center; background: var(--color-surface-subtle); color: var(--color-text-subtle); overflow: hidden; flex: none; padding: 6px; }
+.k-logo.has { border-style: solid; border-color: var(--color-border); background: repeating-conic-gradient(#f1f1f1 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.k-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.k-2col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.k-card { border-radius: var(--radius-2xl); padding: 18px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 30px -12px rgba(16, 24, 40, .45); display: grid; gap: 4px; min-height: 210px; position: relative; overflow: hidden; }
+.k-card::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; background: rgba(255, 255, 255, .12); }
+.k-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; position: relative; z-index: 1; }
+.k-card-logo { height: 36px; min-width: 36px; max-width: 120px; padding: 4px 8px; border-radius: 10px; background: #fff; color: var(--c1); display: grid; place-items: center; font-weight: 700; font-family: var(--font-display); }
+.k-card-logo img { max-height: 28px; max-width: 104px; object-fit: contain; }
+.k-card-tag { font-size: var(--text-micro); font-weight: 600; background: rgba(0, 0, 0, .22); padding: 4px 10px; border-radius: 999px; }
+.k-card-who { font-size: var(--text-small); opacity: .9; }
+.k-card-big { font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; }
+.k-card-sub { font-size: var(--text-small); opacity: .9; }
+.k-card-foot { margin-top: 12px; font-size: var(--text-micro); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+.k-colors { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: var(--text-micro); color: var(--color-text-muted); }
+.k-colors span { display: inline-flex; align-items: center; gap: 6px; }
+.k-colors i { width: 16px; height: 16px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, .1); }
+.k-colors code { font-family: var(--font-mono); color: var(--color-heading); }
+.k-err { color: var(--color-danger); margin-top: 12px; }
+@media (max-width: 720px) { .k-2col { grid-template-columns: 1fr; } }

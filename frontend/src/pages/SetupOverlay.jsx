@@ -9,12 +9,13 @@ import { CRMS, CRM_CHECKS, SLOTS, STEPS, autoMatch, baseName, readAvatar } from 
 import { Icon } from "../components/site.jsx";
 import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import { KreoSetupRow } from "../components/KreoConnect.jsx";
+import StepBrand from "../components/SetupBrand.jsx";
 
 const initials = (s) => s.replace(/[^a-z0-9 ]/gi, " ").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 /**
- * First-run setup shown over the locked dashboard: add the bot, pick channels,
- * connect a CRM. Progress is kept in `workspace/main`, so it survives a reload;
+ * First-run setup shown over the locked dashboard: your brand (name, logo, time zone),
+ * add the bot, pick channels, connect a CRM. Progress is kept in `workspace/main`, so it survives a reload;
  * the dashboard unlocks when the last step sets `done`.
  */
 export default function SetupOverlay() {
@@ -26,8 +27,9 @@ export default function SetupOverlay() {
   const botName = bot.name.trim() || `${BRAND} Bot`;
   const map = ws.map || {};
   const crm = ws.crm || { id: null, ok: false };
-  const done = { 1: !!guild, 2: !!map.mod, 3: !!crm.ok };
-  const nDone = [1, 2, 3].filter((n) => done[n]).length;
+  // Workspaces that got past the bot step before the brand step existed count it as done.
+  const done = { 1: !!(ws.brandDone || guild), 2: !!guild, 3: !!map.mod, 4: !!crm.ok };
+  const nDone = [1, 2, 3, 4].filter((n) => done[n]).length;
   const canOpen = (n) => n === 1 || Array.from({ length: n - 1 }, (_, i) => done[i + 1]).every(Boolean);
   let step = ws.step || 1;
   while (step > 1 && !canOpen(step)) step--;
@@ -49,11 +51,11 @@ export default function SetupOverlay() {
         <div className="k-srail">
           <div>
             <h2 id="setupTitle">Set up {BRAND}</h2>
-            <p>Finish these 3 steps to unlock your dashboard.</p>
+            <p>Finish these 4 steps to unlock your dashboard.</p>
           </div>
           <div>
-            <div className="k-prog"><i style={{ width: (nDone / 3) * 100 + "%" }} /></div>
-            <p className="k-micro" style={{ marginTop: 8 }}>{nDone} of 3 done</p>
+            <div className="k-prog"><i style={{ width: (nDone / 4) * 100 + "%" }} /></div>
+            <p className="k-micro" style={{ marginTop: 8 }}>{nDone} of 4 done</p>
           </div>
           <ol className="k-stepper">
             {STEPS.map((st) => (
@@ -74,16 +76,17 @@ export default function SetupOverlay() {
           </p>
         </div>
         <div className="k-sbody">
-          {step === 1 && <StepBot ctx={ctx} />}
-          {step === 2 && <StepChannels ctx={ctx} />}
-          {step === 3 && <StepCrm ctx={ctx} />}
+          {step === 1 && <StepBrand ctx={ctx} />}
+          {step === 2 && <StepBot ctx={ctx} />}
+          {step === 3 && <StepChannels ctx={ctx} />}
+          {step === 4 && <StepCrm ctx={ctx} />}
         </div>
       </div>
     </div>
   );
 }
 
-function Footer({ back, children, note = "Dashboard unlocks after step 3" }) {
+function Footer({ back, children, note = "Dashboard unlocks after step 4" }) {
   return (
     <div className="k-foot2">
       <span className="k-lockmsg"><Icon name="lock" size={16} /> {note}</span>
@@ -187,7 +190,7 @@ function StepBot({ ctx }) {
     const sig = botName + "|" + bot.avatar.length;
     if (ws.botApplied !== sig && (await applyProfile())) await saveWs({ botApplied: sig });
     setBusy(false);
-    goStep(2);
+    goStep(3);
   };
 
   let inviteBlock;
@@ -278,7 +281,7 @@ function StepBot({ ctx }) {
 
   return (
     <>
-      <div className="k-eyebrow">Step 1 of 3</div>
+      <div className="k-eyebrow">Step 2 of 4</div>
       <h3>Add your bot to Discord</h3>
       <p className="k-intro">This is how the bot shows up to your creators. Use your brand’s name so posts feel like they come from you.</p>
       <div className="k-botgrid">
@@ -296,6 +299,7 @@ function StepBot({ ctx }) {
                 <div className="k-rowbtns">
                   <label className="k-btn sm" htmlFor="bot-file">{bot.avatar ? "Change picture" : "Upload picture"}</label>
                   {bot.avatar && <button className="k-btn sm ghost" type="button" onClick={() => setBot({ avatar: "" })}>Remove</button>}
+                  {!bot.avatar && ws.brand?.logo && <button className="k-btn sm ghost" type="button" onClick={() => setBot({ avatar: ws.brand.logo })}>Use company logo</button>}
                 </div>
                 <small>Square PNG or JPG. No picture yet? Skip it and add one later.</small>
               </div>
@@ -319,7 +323,7 @@ function StepBot({ ctx }) {
         </div>
       </div>
       {inviteBlock}
-      <Footer>
+      <Footer back={() => goStep(1)}>
         <button className="k-btn primary" type="button" disabled={!guild || busy} onClick={next}>Continue <Icon name="arrow" /></button>
       </Footer>
     </>
@@ -367,13 +371,13 @@ function StepChannels({ ctx }) {
 
   const next = async () => {
     setSaving(true);
-    if (await commitChannels()) goStep(3);
+    if (await commitChannels()) goStep(4);
     setSaving(false);
   };
 
   return (
     <>
-      <div className="k-eyebrow">Step 2 of 3</div>
+      <div className="k-eyebrow">Step 3 of 4</div>
       <h3>Choose where each automation posts</h3>
       <p className="k-intro">{BRAND} found {channels.length} channels in {guild.guildName}. {sparse ? "That’s not enough for every automation yet." : "We matched the ones that fit."}</p>
       <div className="k-ai-cta">
@@ -410,7 +414,7 @@ function StepChannels({ ctx }) {
           </div>
         ))}
       </div>
-      <Footer back={() => goStep(1)}>
+      <Footer back={() => goStep(2)}>
         <button className="k-btn primary" type="button" disabled={!map.mod || saving} onClick={next}>Continue <Icon name="arrow" /></button>
       </Footer>
       {building && <CommunityBuilder guild={guild} brand={user?.brand} onCreate={onCreate} onClose={() => setBuilding(false)} />}
@@ -420,7 +424,7 @@ function StepChannels({ ctx }) {
 
 /* ---------- Step 3: CRM and launch ---------- */
 function StepCrm({ ctx }) {
-  const { ws, guild, channels, shops, bot, botName, map, crm, saveWs, setShop, toast, goStep, commitChannels, connectCrm, crmConn } = ctx;
+  const { ws, guild, channels, shops, bot, botName, map, crm, user, saveWs, setShop, toast, goStep, commitChannels, connectCrm, crmConn } = ctx;
   const app = ctx; // crmLive / crmName
   const c = CRMS.find((x) => x.id === crm.id);
   const [key, setKey] = useState("");
@@ -496,7 +500,7 @@ function StepCrm({ ctx }) {
 
   return (
     <>
-      <div className="k-eyebrow">Step 3 of 3</div>
+      <div className="k-eyebrow">Step 4 of 4</div>
       <h3>Connect your CRM</h3>
       <p className="k-intro">{BRAND} reads your creators, videos and sales from the CRM you already use. Pick yours and paste an API key.</p>
 
@@ -556,15 +560,16 @@ function StepCrm({ ctx }) {
           </div>
           <p className="k-micro" style={{ marginTop: 8 }}>Sample data. Creators show as their @handle in posts.</p></>}
           <div className="k-summary">
-            <div><Icon name="check" /><div><b>Bot</b><span>{botName}{bot.avatar ? "" : " · no picture yet"}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(1)}>Edit</button></div>
-            <div><Icon name="check" /><div><b>Server</b><span>{guild.guildName} · {channels.length} channels{created ? `, ${created} created by ${BRAND}` : ""}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(1)}>Edit</button></div>
-            <div><Icon name="check" /><div><b>Automations</b><span>{withChannel} of 6 have a channel · approvals in #{modName}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(2)}>Edit</button></div>
+            <div><Icon name="check" /><div><b>Brand</b><span>{user?.brand}{ws.brand?.logo ? " · logo added" : " · no logo yet"}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(1)}>Edit</button></div>
+            <div><Icon name="check" /><div><b>Bot</b><span>{botName}{bot.avatar ? "" : " · no picture yet"}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(2)}>Edit</button></div>
+            <div><Icon name="check" /><div><b>Server</b><span>{guild.guildName} · {channels.length} channels{created ? `, ${created} created by ${BRAND}` : ""}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(2)}>Edit</button></div>
+            <div><Icon name="check" /><div><b>Automations</b><span>{withChannel} of 6 have a channel · approvals in #{modName}</span></div><button className="k-btn sm ghost" type="button" onClick={() => goStep(3)}>Edit</button></div>
             <div><Icon name="check" /><div><b>CRM</b><span>{c.name} · {app.crmLive ? "live" : "sample data"} · read-only</span></div><button className="k-btn sm ghost" type="button" onClick={change}>Edit</button></div>
           </div>
         </>
       )}
 
-      <Footer back={() => goStep(2)} note={crm.ok ? "All set. Launch to unlock your dashboard." : "Dashboard unlocks after this step"}>
+      <Footer back={() => goStep(3)} note={crm.ok ? "All set. Launch to unlock your dashboard." : "Dashboard unlocks after this step"}>
         <button className="k-btn primary" type="button" disabled={!crm.ok || launching} onClick={launch}><Icon name="bolt" />Launch {BRAND}</button>
       </Footer>
     </>

@@ -81,11 +81,12 @@ export function AppProvider({ children }) {
     const channels = guild?.channels || EMPTY;
     const base = { ws, gid, guilds, guild, channels, drafts: EMPTY, building: EMPTY, dms: EMPTY, customs: EMPTY, members: null, allow: null };
     if (!gid) {
-      return { ...base, cfg: { botName: DEFAULT_BOT, modChannel: "", ...defaultPrefs() }, autos: defaultAutos(channels), ob: defaultOb(), scoring: defaultScoring() };
+      // Time zone / week start picked in setup before there is a server live on the workspace until then.
+      return { ...base, cfg: { botName: DEFAULT_BOT, modChannel: "", ...defaultPrefs(), ...(ws.prefs || {}) }, autos: defaultAutos(channels), ob: defaultOb(), scoring: defaultScoring() };
     }
     const cfg = {
       botName: guild?.botName || DEFAULT_BOT, modChannel: guessChannel(channels, ["moderator-only", "moderator"]),
-      ...defaultPrefs(), ...(db.get("config/" + gid) || {}),
+      ...defaultPrefs(), ...(ws.prefs || {}), ...(db.get("config/" + gid) || {}),
     };
     const autosDoc = db.get("automations/" + gid);
     return {

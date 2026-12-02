@@ -1,8 +1,9 @@
 /* Content and helpers for the first-run setup (bot → channels → CRM). */
 export const STEPS = [
-  { n: 1, t: "Add your bot", s: "Name, picture, server" },
-  { n: 2, t: "Pick channels", s: "One per automation" },
-  { n: 3, t: "Connect your CRM", s: "Cruva, Euka or Reacher" },
+  { n: 1, t: "Your brand", s: "Name, logo, time zone" },
+  { n: 2, t: "Add your bot", s: "Name, picture, server" },
+  { n: 3, t: "Pick channels", s: "One per automation" },
+  { n: 4, t: "Connect your CRM", s: "Cruva, Euka or Reacher" },
 ];
 
 /** What each channel slot is for. "mod" is the approvals channel; the rest are automation keys. */
