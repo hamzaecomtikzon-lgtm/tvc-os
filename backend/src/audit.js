@@ -59,6 +59,7 @@ export const ACTIONS = {
   "onboarding.welcome": "Sent welcome DM", "onboarding.welcome_failed": "Welcome DM failed", "onboarding.welcome_all": "Sent welcome DMs", "onboarding.done": "Finished onboarding",
   "role.give": "Gave role", "role.give_failed": "Role failed",
   "creators.outreach": "Messaged creator", "creators.list": "Saved to list",
+  "bot.own_connect": "Connected own bot", "bot.own_disconnect": "Back to shared bot",
 };
 export const actionLabel = (code) => ACTIONS[code] || String(code).split(".").pop().replace(/_/g, " ");
 

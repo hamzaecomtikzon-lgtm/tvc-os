@@ -20,7 +20,8 @@ import "./env.js";
 import { createServer } from "node:http";
 import { auth } from "./auth.js";
 import { store } from "./store.js";
-import { discord } from "./discord.js";
+import { discord, inWorkspace, setWorkspace, sharedDiscord } from "./discord.js";
+import { botGateway, botRoute, hasOwnBot, startBrandBots } from "./brandBots.js";
 import { crmFor, crmSource, cruvaKeyFor, forgetCruvaKey, verifyCruvaKey } from "./crm.js";
 import { crmKeys } from "./crmKeys.js";
 import { cfgOf, claimedByOther, startJob, startScheduler } from "./jobs.js";
@@ -143,8 +144,8 @@ async function route(req, res) {
 
   // Local tests feed gateway events in by hand (never enabled in normal runs).
   if (process.env.KREO_TEST_EVENTS === "1" && p === "/api/_test/event" && m === "POST") {
-    const { type, data } = await readJson(req);
-    await onEvent(type, data);
+    const { type, data, via = null } = await readJson(req); // `via`: as if a brand's own bot heard it
+    await inWorkspace(via, () => onEvent(type, data, via));
     return send(res, 200, {});
   }
   if (process.env.KREO_TEST_EVENTS === "1" && p === "/api/_test/kreo-event" && m === "POST") {
@@ -165,6 +166,7 @@ async function route(req, res) {
   const user = auth.user(req);
   if (!user) throw fail(401, "Sign in first.", "signed_out");
   const ns = user.workspace;
+  setWorkspace(ns); // from here on, `discord` talks as this workspace's bot (its own, or the shared one)
   const cid = String(req.headers["x-client-id"] || "");
   const admin = user.role === "Owner" || user.role === "Admin";
   const needAdmin = () => { if (!admin) throw fail(403, "Your role can’t change this. Ask the workspace owner.", "forbidden"); };
@@ -180,6 +182,8 @@ async function route(req, res) {
   // KREO AI creator search: every signed-in brand user (messaging needs owner, admin or moderator).
   // Euka (TikTok Shop DMs): connect, pick the brand, disconnect.
   if (p === "/api/euka" || p.startsWith("/api/euka/")) return send(res, 200, await eukaRoute({ p, m, user, readJson: () => readJson(req) }));
+  // The brand's own Discord bot (instead of the shared one): connect with its token, check it, disconnect.
+  if (p === "/api/bot") return send(res, 200, await botRoute({ m, user, readJson: () => readJson(req) }));
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
   if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req) }));
@@ -203,7 +207,7 @@ async function route(req, res) {
     return send(res, 200, { entries, next: page.next, categories: audit.CATEGORIES, ...(f ? { ...f, shops: f.shops.map(shopOf) } : {}) });
   }
 
-  if (p === "/api/config" && m === "GET") return send(res, 200, { discord: await discord.info(), gateway: gateway.status, ai: ai.configured(), crm: crmSource(ns), crmConnection: crmKeys.info(ns), platformAdmin: isPlatformAdmin(user) });
+  if (p === "/api/config" && m === "GET") return send(res, 200, { discord: { ...(await discord.info()), own: hasOwnBot(ns) }, gateway: botGateway(ns), ai: ai.configured(), crm: crmSource(ns), crmConnection: crmKeys.info(ns), platformAdmin: isPlatformAdmin(user) });
 
   // The workspace's own CRM key. The key goes in once and never comes back out: reads return only its last 4 characters.
   if (p === "/api/crm-connection" && m === "GET") return send(res, 200, { connection: crmKeys.info(ns), source: crmSource(ns) });
@@ -373,7 +377,8 @@ async function route(req, res) {
 }
 
 createServer((req, res) => {
-  route(req, res).catch((e) => {
+  // Each request runs in its own scope; route() names the workspace once it knows who's signed in.
+  inWorkspace(null, () => route(req, res)).catch((e) => {
     if (!e.status) console.error(e);
     if (res.headersSent) return res.end();
     send(res, e.status || 500, { error: { message: e.status ? e.message : "Something went wrong on the server.", code: e.code || "server_error", field: e.field } });
@@ -384,10 +389,11 @@ createServer((req, res) => {
   process.exit(1);
 }).listen(PORT, () => {
   console.log(`Kreo API on http://localhost:${PORT}`);
-  discord.info().then((d) => console.log(d.configured ? `Discord bot: ${d.bot.name} (${d.bot.id})` : `Discord: not connected. ${d.error || "Add DISCORD_BOT_TOKEN to backend/.env."}`));
+  sharedDiscord.info().then((d) => console.log(d.configured ? `Discord bot: ${d.bot.name} (${d.bot.id})` : `Discord: not connected. ${d.error || "Add DISCORD_BOT_TOKEN to backend/.env."}`));
 });
 startScheduler();
-gateway.start(onEvent).then((started) => {
+// The shared bot's events (`ns` null); brands with their own bot get theirs over its own connection.
+gateway.start((type, d) => onEvent(type, d, null)).then((started) => {
   if (!started) return;
   const g = gateway.status;
   console.log(g.error ? `Discord live events: ${g.error}` : `Discord live events: on (member joins: ${g.members ? "yes" : "no, Server Members Intent is off"}; message text: ${g.content ? "yes" : "no, Message Content Intent is off"})`);
@@ -397,5 +403,6 @@ startKreo();
 // Joined KREO creators: re-read their numbers from the CRM once a day.
 startCreatorRefresh();
 startEukaSync();
+startBrandBots(onEvent);
 // Bring each workspace's channels and member list up to date.
-if (discord.configured()) for (const { ns, ws } of store.workspaces()) if (ws.guildId) startJob(ns, "sync");
+for (const { ns, ws } of store.workspaces()) if (ws.guildId && (hasOwnBot(ns) || sharedDiscord.configured())) startJob(ns, "sync");

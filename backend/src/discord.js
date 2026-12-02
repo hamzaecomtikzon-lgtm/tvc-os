@@ -3,6 +3,8 @@
  * Needs DISCORD_BOT_TOKEN in backend/.env. Live events (joins, DMs, messages,
  * reactions) arrive over the gateway connection in gateway.js.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
+
 const API = process.env.DISCORD_API_BASE || "https://discord.com/api/v10"; // overridable for tests
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,12 +29,14 @@ const baseName = (n) => String(n).replace(/^.*・/, "").replace(/^[^a-z0-9]+/i, 
  * One Discord bot client. Each client has its own token (read from the env var `tokenVar`), its own
  * cached identity and its own rate-limit retries, so two bots (the brand bot and the official KREO
  * bot) never share state. `invitePermissions` is what the "add to server" link asks for.
+ * `getToken` replaces the env var for a brand's own bot (its token is kept encrypted, see brandBots.js).
  */
-export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS } = {}) {
-const token = () => (process.env[tokenVar] || "").trim();
+export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS, getToken = null } = {}) {
+const token = () => (getToken ? getToken() : process.env[tokenVar] || "").trim();
+const where = getToken ? "your bot token in Settings → Bot" : `${tokenVar} in backend/.env`;
 
 async function call(method, path, body) {
-  if (!token()) throw new DiscordError(`The Discord bot token isn’t set. Add ${tokenVar} to backend/.env and restart the server.`, 503, "not_configured");
+  if (!token()) throw new DiscordError(getToken ? "Your bot token is missing. Connect your bot again in Settings → Bot." : `The Discord bot token isn’t set. Add ${tokenVar} to backend/.env and restart the server.`, 503, "not_configured");
   for (let attempt = 0; ; attempt++) {
     // A FormData body (file uploads) sets its own multipart Content-Type.
     const form = body instanceof FormData;
@@ -49,7 +53,7 @@ async function call(method, path, body) {
     if (res.status === 204) return null;
     const data = await res.json().catch(() => null);
     if (res.ok) return data;
-    if (res.status === 401) throw new DiscordError(`Discord rejected the bot token. Check ${tokenVar} in backend/.env.`, 401, "bad_token");
+    if (res.status === 401) throw new DiscordError(`Discord rejected the bot token. Check ${where}.`, 401, "bad_token");
     throw new DiscordError(data?.message || "Discord error " + res.status, res.status, data?.code);
   }
 }
@@ -291,8 +295,27 @@ const client = {
 return client;
 }
 
-/** The brand bot: each workspace's community bot (DISCORD_BOT_TOKEN). */
-export const discord = createDiscord();
+/** The shared brand bot (DISCORD_BOT_TOKEN): used by every workspace that hasn't connected its own. */
+export const sharedDiscord = createDiscord();
+
+/*
+ * Which workspace's bot to use. Each request, job, scheduled run and gateway event runs inside
+ * `inWorkspace(ns, fn)`, so `discord.x()` anywhere below it talks as that workspace's own bot
+ * (brandBots.js registers the resolver), or as the shared bot when the workspace has none.
+ */
+const scope = new AsyncLocalStorage();
+let resolveBot = () => null;
+export const setBotResolver = (fn) => { resolveBot = fn; };
+/** Run `fn` as workspace `ns` (its bot answers every `discord` call inside, including later awaits). */
+export const inWorkspace = (ns, fn) => scope.run({ ns }, fn);
+/** Name the workspace for the rest of a call already inside `inWorkspace` (requests learn it after sign-in). */
+export const setWorkspace = (ns) => { const s = scope.getStore(); if (s) s.ns = ns; };
+export const currentWorkspace = () => scope.getStore()?.ns || null;
+
+/** The bot of the workspace in scope: its own when it connected one, else the shared one. */
+export const discord = new Proxy(sharedDiscord, {
+  get: (shared, key) => (resolveBot(currentWorkspace()) || shared)[key],
+});
 
 /** A guild member as the app stores it. */
 export function memberRow(m, roleNames = {}) {

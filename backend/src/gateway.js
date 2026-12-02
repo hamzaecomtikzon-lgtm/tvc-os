@@ -7,7 +7,7 @@
  * the official KREO bot each have their own socket, session, heartbeat and status, so
  * stopping or restarting one never touches the other.
  */
-import { discord } from "./discord.js";
+import { sharedDiscord } from "./discord.js";
 
 const URL0 = process.env.DISCORD_GATEWAY_URL || "wss://gateway.discord.gg";
 const QUERY = "/?v=10&encoding=json";
@@ -139,6 +139,6 @@ export function createGateway(client, { baseIntents = BRAND_INTENTS, offVar = "D
   return gw;
 }
 
-/** The brand bot's connection. */
-export const gateway = createGateway(discord);
+/** The shared brand bot's connection (each brand's own bot has its own, see brandBots.js). */
+export const gateway = createGateway(sharedDiscord);
 export const status = gateway.status;

@@ -10,6 +10,7 @@ import { Icon } from "../components/site.jsx";
 import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import { KreoSetupRow } from "../components/KreoConnect.jsx";
 import StepBrand from "../components/SetupBrand.jsx";
+import { OwnBotSetup } from "../components/OwnBot.jsx";
 
 const initials = (s) => s.replace(/[^a-z0-9 ]/gi, " ").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -322,6 +323,7 @@ function StepBot({ ctx }) {
           </div>
         </div>
       </div>
+      <OwnBotSetup />
       {inviteBlock}
       <Footer back={() => goStep(1)}>
         <button className="k-btn primary" type="button" disabled={!guild || busy} onClick={next}>Continue <Icon name="arrow" /></button>

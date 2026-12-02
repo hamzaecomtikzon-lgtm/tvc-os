@@ -5,7 +5,8 @@
  * Also runs the schedule (see startScheduler).
  */
 import { store } from "./store.js";
-import { discord } from "./discord.js";
+import { discord, inWorkspace } from "./discord.js";
+import { applyOwnProfile, hasOwnBot } from "./brandBots.js";
 import { AUTO_NAMES, BUILD } from "./drafts.js";
 import { crmFor, crmSource, shopFor } from "./crm.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
@@ -204,7 +205,8 @@ const HANDLERS = {
       seen.add(id);
       guilds.push({ guildId: g.guildId, guildName: g.guildName, channels: g.channels.length });
     }
-    for (const d of store.list(ns, "discord")) if (!seen.has(d.id)) store.remove(ns, "discord/" + d.id);
+    // A brand bot that was just connected may not be in the server yet: keep the server until it's added.
+    for (const d of store.list(ns, "discord")) if (!seen.has(d.id) && !(hasOwnBot(ns) && d.id === mine)) store.remove(ns, "discord/" + d.id);
     return { guilds };
   },
 
@@ -218,6 +220,8 @@ const HANDLERS = {
       if (e.code === "not_configured" || e.code === "bad_token") throw e;
       warning = "Couldn’t rename the bot in Discord: " + e.message;
     }
+    // The brand's own bot also takes the name and picture as its Discord profile (what DMs show).
+    warning = (await applyOwnProfile(ns, { name, avatar })) || warning;
     await refreshGuild(ns, g.guildId, true);
     return { warning };
   },
@@ -527,7 +531,7 @@ export function startJob(ns, type, payload = {}, actor = audit.SYSTEM) {
   });
   const done = (async () => {
     try {
-      const result = (await handler(ns, payload)) || {};
+      const result = (await inWorkspace(ns, () => handler(ns, payload))) || {};
       store.update(ns, path, { status: "done", doneAt: now() });
       auditJob(ns, type, payload, actor, { ok: true, result });
       return { status: "done", result };
@@ -647,6 +651,13 @@ async function weeklySummary(ns, gid) {
 async function tick() {
   for (const { ns, ws } of store.workspaces()) {
     if (!ws.done || !ws.guildId) continue;
+    await inWorkspace(ns, () => tickOne(ns, ws));
+  }
+}
+
+/** One workspace's due posts and summaries, sent as its own bot. */
+async function tickOne(ns, ws) {
+  {
     const gid = ws.guildId;
     const cfg = cfgOf(ns, gid);
     const { today, time, weekday } = clockIn(cfg.timezone || "America/New_York");

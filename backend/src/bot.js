@@ -4,7 +4,8 @@
  * lets moderators approve drafts with a reaction or a typed reply (now or spaced out), and answers the general chat.
  */
 import { store } from "./store.js";
-import { discord, memberRow } from "./discord.js";
+import { discord, inWorkspace, memberRow } from "./discord.js";
+import { hasOwnBot } from "./brandBots.js";
 import { ai } from "./ai.js";
 import { ymd } from "./dates.js";
 import { approveDrafts, autosOf, cfgOf, obOf, reviewable, startJob, tellMods } from "./jobs.js";
@@ -313,13 +314,16 @@ export async function startOnboarding(ns, g, member) {
   store.set(ns, "dms/" + member.id, thread);
 }
 
-async function onDm(d) {
+async function onDm(d, via = null) {
   if (d.author?.bot) return;
+  // A brand's own bot only hears its own creators; the shared bot only the workspaces without one.
+  const mine = (ns) => (via ? ns === via : !hasOwnBot(ns));
   // The same person can be in several workspaces' servers: the latest thread wins.
-  let hit = store.everywhere("dms/" + d.author.id).sort((a, b) => (b.doc.updatedAt || "").localeCompare(a.doc.updatedAt || ""))[0];
+  let hit = store.everywhere("dms/" + d.author.id).filter((h) => mine(h.ns)).sort((a, b) => (b.doc.updatedAt || "").localeCompare(a.doc.updatedAt || ""))[0];
   if (!hit) {
     // Someone the bot never welcomed wrote first: open a thread in the workspace whose server they're in.
     for (const { ns, ws } of store.workspaces()) {
+      if (!mine(ns)) continue;
       const m = ws.guildId && store.get(ns, "members/" + ws.guildId)?.list.find((x) => x.id === d.author.id);
       if (m) hit = { ns, doc: { guild: ws.guildId, userId: m.id, user: m.user, name: m.name, status: "needs", step: 0, answers: {}, tiktok: "", wa: "", startedAt: now(), msgs: [] } };
       if (hit) break;
@@ -422,7 +426,7 @@ export async function sendReminders() {
         : `Just checking in, ${first(t.name)}. Reply whenever you’re ready. 🙂`;
       const { id, ...doc } = t;
       try {
-        await discord.send(t.channelId, text);
+        await inWorkspace(ns, () => discord.send(t.channelId, text));
         doc.msgs = [...doc.msgs, { from: "bot", text, at: now() }];
       } catch { /* DMs closed since: stop trying */ }
       store.set(ns, "dms/" + id, { ...doc, reminded: true });
@@ -460,9 +464,16 @@ async function chatManager(ns, g, d) {
   }
 }
 
-/** Entry point for gateway events. */
-export function onEvent(type, d) {
-  if (type === "MESSAGE_CREATE") return d.guild_id ? onGuildMessage(d) : onDm(d);
+/**
+ * Entry point for gateway events. `via` is the workspace whose own bot heard it, or null for the
+ * shared bot. A server whose brand has its own bot is that bot's alone, so nothing is handled twice.
+ */
+export function onEvent(type, d, via = null) {
+  if (d?.guild_id) {
+    const owner = nsOf(d.guild_id);
+    if (via ? owner !== via : owner && hasOwnBot(owner)) return;
+  }
+  if (type === "MESSAGE_CREATE") return d.guild_id ? onGuildMessage(d) : onDm(d, via);
   if (type === "MESSAGE_REACTION_ADD") return onReaction(d);
   if (type === "GUILD_MEMBER_ADD") return onMemberAdd(d);
   if (type === "GUILD_MEMBER_REMOVE") return onMemberRemove(d);

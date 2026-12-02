@@ -10,6 +10,7 @@ import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import LogoCropper from "../components/LogoCropper.jsx";
 import { KreoCard } from "../components/KreoConnect.jsx";
 import { EukaCard } from "../components/EukaConnect.jsx";
+import { OwnBotCard } from "../components/OwnBot.jsx";
 const TABS = [["workspace", "Workspace", "home"], ["bot", "Bot & server", "server"], ["channels", "Channels", "hash"], ["crm", "CRM & data", "plug"], ["team", "Team", "users"], ["notifications", "Notifications", "bell"], ["billing", "Plan & billing", "card"]];
 const PANELS = { workspace: Workspace, bot: Bot, channels: Channels, crm: Crm, team: Team, notifications: Notifications, billing: Billing };
 
@@ -167,6 +168,7 @@ function Workspace() {
 function Bot() {
   const { ws, guild, cfg, autos, botName, botAvatar, channels, members, conn, discordInfo, saveWs, saveCfg, saveAutos, requestWait, checkDiscord, toast, user, isAdmin } = useApp();
   const [name, setName] = useState(botName);
+  useEffect(() => setName(botName), [botName]); // e.g. renamed when the brand's own bot was connected
   const [busy, setBusy] = useState("");
   const [building, setBuilding] = useState(false);
 
@@ -219,6 +221,7 @@ function Bot() {
   ];
   return (
     <>
+      <OwnBotCard />
       <section className="card2">
         <div className="h"><h3>Bot identity</h3><p>What creators see on every post.</p></div>
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
@@ -227,7 +230,7 @@ function Bot() {
           <input type="file" id="st-file" accept="image/*" hidden disabled={!isAdmin} onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) apply({ avatar: await readAvatar(f) }); }} />
           {botAvatar && <button className="btn sm ghost" type="button" disabled={!isAdmin} onClick={() => apply({ avatar: "" })}>Remove</button>}
         </div>
-        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>Set as the bot’s nickname in your server. Discord only lets some bots have a per-server picture; if yours can’t, the picture shows here and in previews only.</small></label>
+        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Your own bot takes this name and picture as its Discord profile too, so creators see them in DMs." : "Set as the bot’s nickname in your server. Discord only lets some bots have a per-server picture; if yours can’t, the picture shows here and in previews only. DMs always show the shared bot’s own name: connect your own bot above to change that."}</small></label>
         <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save"}</button></div>
       </section>
       <section className="card2">
