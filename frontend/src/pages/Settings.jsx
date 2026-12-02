@@ -167,8 +167,12 @@ function Workspace() {
 
 function Bot() {
   const { ws, guild, cfg, autos, botName, botAvatar, channels, members, conn, discordInfo, saveWs, saveCfg, saveAutos, requestWait, checkDiscord, toast, user, isAdmin } = useApp();
-  const [name, setName] = useState(botName);
-  useEffect(() => setName(botName), [botName]); // e.g. renamed when the brand's own bot was connected
+  // A name never changed from the shared bot's own isn't the brand's: suggest the brand's (as Brand bot does).
+  const shownName = !discordInfo.own && botName === discordInfo.bot?.name
+    ? [ws.bot?.name?.trim(), user?.brand && `${user.brand} Bot`].find((n) => n && n !== botName) || botName
+    : botName;
+  const [name, setName] = useState(shownName);
+  useEffect(() => setName(shownName), [shownName]); // e.g. renamed when the brand bot was activated
   const [busy, setBusy] = useState("");
   const [building, setBuilding] = useState(false);
 
@@ -221,7 +225,6 @@ function Bot() {
   ];
   return (
     <>
-      <OwnBotCard />
       <section className="card2">
         <div className="h"><h3>Bot identity</h3><p>What creators see on every post.</p></div>
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
@@ -230,9 +233,10 @@ function Bot() {
           <input type="file" id="st-file" accept="image/*" hidden disabled={!isAdmin} onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) apply({ avatar: await readAvatar(f) }); }} />
           {botAvatar && <button className="btn sm ghost" type="button" disabled={!isAdmin} onClick={() => apply({ avatar: "" })}>Remove</button>}
         </div>
-        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Your own bot takes this name and picture as its Discord profile too, so creators see them in DMs." : "Set as the bot’s nickname in your server. Discord only lets some bots have a per-server picture; if yours can’t, the picture shows here and in previews only. DMs always show the shared bot’s own name: connect your own bot above to change that."}</small></label>
+        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Your brand bot takes this name and picture as its Discord profile, so creators see them in DMs, posts and replies." : "Set as the bot’s nickname in your server. DMs show the shared bot’s own name until you activate your brand bot below."}</small></label>
         <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save"}</button></div>
       </section>
+      <OwnBotCard />
       <section className="card2">
         <div className="h"><h3>Discord server</h3><div className="r"><button className="btn sm" type="button" disabled={!isAdmin || !!busy} onClick={sync}><Ico name="redo" />{busy === "sync" ? "Refreshing…" : "Refresh"}</button></div></div>
         <div className="dl">

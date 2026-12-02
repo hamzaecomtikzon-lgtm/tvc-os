@@ -221,9 +221,15 @@ const HANDLERS = {
       warning = "Couldn’t rename the bot in Discord: " + e.message;
     }
     // The brand's own bot also takes the name and picture as its Discord profile (what DMs show).
-    warning = (await applyOwnProfile(ns, { name, avatar })) || warning;
-    await refreshGuild(ns, g.guildId, true);
-    return { warning };
+    const own = await applyOwnProfile(ns, { name, avatar });
+    try {
+      await refreshGuild(ns, g.guildId, true);
+    } catch (e) {
+      // A brand bot that isn't in the server yet: its DM name and picture are set; the server part waits.
+      if (!(hasOwnBot(ns) && (e.status === 403 || e.status === 404 || e.code === 50001))) throw e;
+      return { warning: own || "Saved. Your brand bot uses this name and picture in DMs now; add it to your server to use them there too." };
+    }
+    return { warning: own || warning };
   },
 
   /** Community builder: create the missing channels with their permissions. */

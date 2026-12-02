@@ -10,7 +10,7 @@ import { Icon } from "../components/site.jsx";
 import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import { KreoSetupRow } from "../components/KreoConnect.jsx";
 import StepBrand from "../components/SetupBrand.jsx";
-import { OwnBotSetup } from "../components/OwnBot.jsx";
+import { ActivateBot, ActiveBotNote, useOwnBot } from "../components/OwnBot.jsx";
 
 const initials = (s) => s.replace(/[^a-z0-9 ]/gi, " ").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -112,6 +112,11 @@ function StepBot({ ctx }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(""); // why the last check failed, in words
   const running = useRef(false);
+  const ob = useOwnBot();
+  // Brand bots on offer and not active yet: "Activate" comes before adding anything to Discord.
+  const mustActivate = !!(ob.info?.canActivate && !ob.info.own);
+  const reloadBot = ob.load;
+  useEffect(() => { reloadBot(); }, [reloadBot, guild?.guildId, guilds?.length]);
 
   const setBot = (patch) => saveWs({ bot: { ...bot, ...patch } });
 
@@ -290,7 +295,7 @@ function StepBot({ ctx }) {
           <label className="k-field">
             Bot name
             <input className="k-input" type="text" maxLength={32} value={bot.name} placeholder="Glow Lab Bot" onChange={(e) => setBot({ name: e.target.value })} />
-            <small>Set as the bot’s nickname in your server. Change it any time.</small>
+            <small>{mustActivate || ob.info?.own ? "Creators see this name in DMs, posts and replies. Change it any time." : "Set as the bot’s nickname in your server. Change it any time."}</small>
           </label>
           <div className="k-field">
             Profile picture
@@ -323,8 +328,9 @@ function StepBot({ ctx }) {
           </div>
         </div>
       </div>
-      <OwnBotSetup />
-      {inviteBlock}
+      <ActivateBot ob={ob} name={botName} avatar={bot.avatar} />
+      <ActiveBotNote ob={ob} />
+      {(!mustActivate || guild) && inviteBlock}
       <Footer back={() => goStep(1)}>
         <button className="k-btn primary" type="button" disabled={!guild || busy} onClick={next}>Continue <Icon name="arrow" /></button>
       </Footer>
