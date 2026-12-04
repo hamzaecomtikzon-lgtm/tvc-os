@@ -6,7 +6,7 @@
  */
 import { store } from "./store.js";
 import { discord, inWorkspace } from "./discord.js";
-import { applyOwnProfile, hasOwnBot, ownBotOrThrow } from "./brandBots.js";
+import { applyOwnProfile, botReady, hasOwnBot, ownBotOrThrow } from "./brandBots.js";
 import { AUTO_NAMES, BUILD } from "./drafts.js";
 import { crmFor, crmSource, shopFor } from "./crm.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
@@ -217,7 +217,7 @@ const HANDLERS = {
     try {
       await discord.setProfile(g.guildId, { name, avatar });
     } catch (e) {
-      if (e.code === "not_configured" || e.code === "bad_token") throw e;
+      if (e.code === "not_configured" || e.code === "bad_token" || e.code === "no_own_bot") throw e;
       warning = "Couldn’t rename the bot in Discord: " + e.message;
     }
     // The brand's own bot also takes the name and picture as its Discord profile (what DMs show).
@@ -659,8 +659,10 @@ async function weeklySummary(ns, gid) {
 
 async function tick() {
   for (const { ns, ws } of store.workspaces()) {
-    if (!ws.done || !ws.guildId) continue;
-    await inWorkspace(ns, () => tickOne(ns, ws));
+    // Paused while the workspace has no working bot: due posts wait instead of failing, and nothing goes out from another bot.
+    if (!ws.done || !ws.guildId || !botReady(ns)) continue;
+    // One workspace's failure never stops the others.
+    await inWorkspace(ns, () => tickOne(ns, ws)).catch((e) => console.error(`[schedule ${ns}]`, e.message));
   }
 }
 

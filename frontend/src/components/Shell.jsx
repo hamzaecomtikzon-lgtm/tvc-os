@@ -42,7 +42,7 @@ SECTION["automation-builder"] = "Community";
 
 const SETTINGS_TABS = { workspace: "Workspace", bot: "Bot & server", channels: "Channels", crm: "CRM & data", team: "Team", notifications: "Notifications", billing: "Plan & billing" };
 const OB_TABS = { inbox: "Inbox", questions: "Questions", responses: "Responses" };
-const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages" };
+const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages", bots: "Customer bots" };
 const AP_TABS = { pending: "Waiting on you", posted: "Posted", rejected: "Rejected" };
 
 /** One or two sentences per page for the help menu. */

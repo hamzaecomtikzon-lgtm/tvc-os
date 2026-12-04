@@ -217,27 +217,27 @@ function Bot() {
   };
   const g = conn.gateway;
   const checks = [
-    [discordInfo.configured, "Bot token", discordInfo.configured ? discordInfo.bot?.name : discordInfo.error || "Add DISCORD_BOT_TOKEN to backend/.env"],
-    [g.connected, "Listening to Discord live", g.connected ? "Joins, DMs, messages and reactions arrive as they happen" : g.error || "Not connected. Restart the backend if this stays."],
-    [g.members, "Server Members Intent", g.members ? "The bot sees who joins, so it can welcome them" : "Off. Turn it on in the Developer Portal → Bot, then restart the backend."],
+    [discordInfo.configured, "Your Discord bot", discordInfo.configured ? discordInfo.bot?.name : discordInfo.error || "Connect your Discord bot above"],
+    [g.connected, "Listening to Discord live", g.connected ? "Joins, DMs, messages and reactions arrive as they happen" : g.error || "Not connected yet. Press Check again on the Discord bot card."],
+    [g.members, "Server Members Intent", g.members ? "The bot sees who joins, so it can welcome them" : "Off. Turn it on in the Developer Portal → your app → Bot, then press Check again."],
     [g.content, "Message Content Intent", g.content ? "The chat manager can read messages" : "Off. Only needed for the general chat manager to read messages that don’t @mention it."],
     [guild?.canManageChannels, "Manage channels", guild?.canManageChannels ? "The community builder can create channels" : "The bot’s role can’t create channels in this server"],
     [conn.ai, "AI key for the chat manager", conn.ai ? "Connected" : "Optional. Add ANTHROPIC_API_KEY to backend/.env to switch on chat replies."],
   ];
   return (
     <>
+      <OwnBotCard />
       <section className="card2">
-        <div className="h"><h3>Bot identity</h3><p>What creators see on every post.</p></div>
+        <div className="h"><h3>Bot identity</h3><p>Your bot’s Discord name and picture: what creators see in DMs and on every post.</p></div>
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
           <div className="bav" style={{ width: 64, height: 64, fontSize: 24 }}><BotAvatar /></div>
           <label className={"btn sm" + (isAdmin ? "" : " disabled")} htmlFor="st-file"><Ico name="upload" />{botAvatar ? "Change picture" : "Upload picture"}</label>
           <input type="file" id="st-file" accept="image/*" hidden disabled={!isAdmin} onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) apply({ avatar: await readAvatar(f) }); }} />
           {botAvatar && <button className="btn sm ghost" type="button" disabled={!isAdmin} onClick={() => apply({ avatar: "" })}>Remove</button>}
         </div>
-        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Your brand bot takes this name and picture as its Discord profile, so creators see them in DMs, posts and replies." : "Set as the bot’s nickname in your server. DMs show the shared bot’s own name until you activate your brand bot below."}</small></label>
-        <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save"}</button></div>
+        <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Save applies this name and picture to your bot’s real Discord profile, so creators see them in DMs, posts and replies. Only your bot changes." : "Connect your Discord bot above first; the name and picture are applied to it then."}</small></label>
+        <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save bot identity"}</button></div>
       </section>
-      <OwnBotCard />
       <section className="card2">
         <div className="h"><h3>Discord server</h3><div className="r"><button className="btn sm" type="button" disabled={!isAdmin || !!busy} onClick={sync}><Ico name="redo" />{busy === "sync" ? "Refreshing…" : "Refresh"}</button></div></div>
         <div className="dl">

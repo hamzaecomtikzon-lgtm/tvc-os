@@ -31,12 +31,12 @@ const baseName = (n) => String(n).replace(/^.*・/, "").replace(/^[^a-z0-9]+/i, 
  * bot) never share state. `invitePermissions` is what the "add to server" link asks for.
  * `getToken` replaces the env var for a brand's own bot (its token is kept encrypted, see brandBots.js).
  */
-export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS, getToken = null } = {}) {
+export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS, getToken = null, missing = null, onAuthError = null } = {}) {
 const token = () => (getToken ? getToken() : process.env[tokenVar] || "").trim();
 const where = getToken ? "your bot token in Settings → Bot" : `${tokenVar} in backend/.env`;
 
 async function call(method, path, body) {
-  if (!token()) throw new DiscordError(getToken ? "Your bot token is missing. Connect your bot again in Settings → Bot." : `The Discord bot token isn’t set. Add ${tokenVar} to backend/.env and restart the server.`, 503, "not_configured");
+  if (!token()) throw missing ? new DiscordError(missing, 409, "no_own_bot") : new DiscordError(getToken ? "Your bot token is missing. Connect your bot again in Settings → Bot." : `The Discord bot token isn’t set. Add ${tokenVar} to backend/.env and restart the server.`, 503, "not_configured");
   for (let attempt = 0; ; attempt++) {
     // A FormData body (file uploads) sets its own multipart Content-Type.
     const form = body instanceof FormData;
@@ -53,6 +53,7 @@ async function call(method, path, body) {
     if (res.status === 204) return null;
     const data = await res.json().catch(() => null);
     if (res.ok) return data;
+    if (res.status === 401) onAuthError?.();
     if (res.status === 401) throw new DiscordError(`Discord rejected the bot token. Check ${where}.`, 401, "bad_token");
     throw new DiscordError(data?.message || "Discord error " + res.status, res.status, data?.code);
   }
@@ -91,7 +92,7 @@ const client = {
 
   /** Who the bot is, and the link that adds it to a server. */
   async info() {
-    if (!token()) return { configured: false };
+    if (!token()) return { configured: false, ...(missing ? { error: missing, code: "no_own_bot" } : {}) };
     try {
       const u = await self();
       const appId = (clientIdVar && (process.env[clientIdVar] || "").trim()) || u.id; // a bot's user id is its application id
@@ -295,13 +296,19 @@ const client = {
 return client;
 }
 
-/** The shared brand bot (DISCORD_BOT_TOKEN): used by every workspace that hasn't connected its own. */
+/**
+ * The legacy shared bot (DISCORD_BOT_TOKEN). Customers never talk through it: it is only read to refuse
+ * its token when a customer connects a bot. Each customer workspace connects its own bot (brandBots.js).
+ */
 export const sharedDiscord = createDiscord();
+export const NO_BOT = "Connect your Discord bot in Settings → Bot & server to continue.";
+/** What a workspace without its own bot gets: every call fails with NO_BOT (409 no_own_bot). Never a fallback bot. */
+const noBot = createDiscord({ getToken: () => "", missing: NO_BOT });
 
 /*
  * Which workspace's bot to use. Each request, job, scheduled run and gateway event runs inside
  * `inWorkspace(ns, fn)`, so `discord.x()` anywhere below it talks as that workspace's own bot
- * (brandBots.js registers the resolver), or as the shared bot when the workspace has none.
+ * (brandBots.js registers the resolver). Without one, every call fails with NO_BOT: never another bot.
  */
 const scope = new AsyncLocalStorage();
 let resolveBot = () => null;
@@ -312,9 +319,9 @@ export const inWorkspace = (ns, fn) => scope.run({ ns }, fn);
 export const setWorkspace = (ns) => { const s = scope.getStore(); if (s) s.ns = ns; };
 export const currentWorkspace = () => scope.getStore()?.ns || null;
 
-/** The bot of the workspace in scope: its own when it connected one, else the shared one. */
-export const discord = new Proxy(sharedDiscord, {
-  get: (shared, key) => (resolveBot(currentWorkspace()) || shared)[key],
+/** The bot of the workspace in scope: its own connected bot, or one that refuses everything (NO_BOT). */
+export const discord = new Proxy(noBot, {
+  get: (none, key) => (resolveBot(currentWorkspace()) || none)[key],
 });
 
 /** A guild member as the app stores it. */

@@ -19,6 +19,7 @@ import { useCruva } from "../hooks/useCruva.js";
 import { useEuka } from "./EukaConnect.jsx";
 import { ago, fmtTime, initials, int } from "../lib/format.js";
 import { Dialog, Empty, Ico } from "./ui.jsx";
+import { NO_BOT } from "./OwnBot.jsx";
 
 export const CHANNELS = {
   discord: { name: "Discord", short: "D" },
@@ -205,8 +206,8 @@ export default function Inbox() {
 }
 
 /**
- * The brand's own bot, the only one the inbox sends Discord messages from: { ready, on, name }.
- * on is false when the workspace hasn't activated or connected one (or its token stopped working).
+ * The bot the inbox sends Discord messages from: the workspace's own connected bot, never another one.
+ * { ready, on, name, msg }: msg says why sending is off (no bot connected, or its actual token problem).
  */
 function useOwnBotInfo() {
   const [info, setInfo] = useState(null);
@@ -215,10 +216,10 @@ function useOwnBotInfo() {
     api("GET", "/bot").then((r) => live && setInfo(r), () => live && setInfo({ own: false }));
     return () => { live = false; };
   }, []);
-  return { ready: !!info, on: !!(info?.own && info.bot && !info.error), name: info?.bot?.name || "your bot" };
+  const on = !!(info?.own && info.bot && info.status === "connected");
+  return { ready: !!info, on, name: (info?.own && info.bot?.name) || "your bot", msg: on ? "" : info?.own ? info.error || NO_BOT : NO_BOT };
 }
 
-const NO_OWN_BOT = "Messages from the inbox only go out from your own bot, never the KREO bot or a shared bot. Activate your bot in Settings → Bot & server first.";
 
 /** Where a person can be reached on each channel, for starting a conversation there. */
 function reach(p, members) {
@@ -256,7 +257,7 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
   const from = viaBot ? ownBot.name : euka.on ? (euka.conn?.brandName || "your shop") + " · Euka" : shop?.name ? shop.name + " · Cruva" : "your TikTok Shop";
   let blocked = null;
   if (!canEdit) blocked = "Your role can read conversations but not reply.";
-  else if (viaBot && ownBot.ready && !ownBot.on) blocked = NO_OWN_BOT;
+  else if (viaBot && ownBot.ready && !ownBot.on) blocked = ownBot.msg;
   else if (ch === "discord" && !conv && !r.discord.ok) blocked = r.discord.why;
   else if (ch === "kreo" && !r.kreo.ok) blocked = r.kreo.why;
   else if (ch === "tiktok") {
@@ -349,7 +350,7 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
         {conv?.error && <div className="ux-err"><Ico name="x" />{conv.error}</div>}
         {!conv && !items.length && (
           <div className="ux-start"><ChannelBadge ch={ch} /><b>No {CHANNELS[ch].name} conversation with {p.name} yet</b>
-            <span>{blocked || (ch === "discord" ? `Your first message goes from ${ownBot.name}, your own bot. Replies land here.` : ch === "kreo" ? `They’re in your server: your reply goes as a Discord DM from ${ownBot.name}.` : `It goes as a TikTok Shop DM from ${from}.`)}</span></div>
+            <span>{blocked || (ch === "discord" ? `Your first message goes from ${ownBot.name}. Replies land here.` : ch === "kreo" ? `They’re in your server: your reply goes as a Discord DM from ${ownBot.name}.` : `It goes as a TikTok Shop DM from ${from}.`)}</span></div>
         )}
       </div>
       <form className="ux-compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -357,7 +358,7 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
           <div className="ux-mode" role="tablist">{[["reply", "Reply"], ["note", "Note"]].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={mode === k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}>{l}</button>)}</div>
           <span className="ux-from">{mode === "note" ? "Only your team sees notes" : <>From: <ChannelBadge ch={viaBot ? "discord" : ch} size="sm" /> {from}</>}</span>
         </div>
-        {disabled ? <p className="ux-blocked">{blocked}{blocked === NO_OWN_BOT && <> <button className="btn sm" type="button" onClick={() => go("workspace", { set: "bot" })}>Open Bot &amp; server</button></>}</p> : (
+        {disabled ? <p className="ux-blocked">{blocked}{viaBot && !ownBot.on && <> <button className="btn sm" type="button" onClick={() => go("workspace", { set: "bot" })}>Open Bot &amp; server</button></>}</p> : (
           <textarea ref={input} className={"input" + (mode === "note" ? " note" : "")} maxLength={mode === "note" ? 2000 : ch === "discord" ? 1900 : 1500} aria-label={mode === "note" ? "Note" : "Reply"}
             placeholder={mode === "note" ? "Add an internal note…" : conv ? `Reply on ${CHANNELS[ch].name}…` : `Write your first message on ${CHANNELS[ch].name}…`}
             value={text} disabled={!!busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
@@ -471,7 +472,7 @@ function Details({ p }) {
 
 /** Start a conversation: pick the channel, the person, write, send. */
 function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
-  const { toast } = useApp();
+  const { toast, go } = useApp();
   const { members } = useCommunity();
   const [ch, setCh] = useState("discord");
   const [find, setFind] = useState("");
@@ -528,7 +529,7 @@ function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
         <div className="ux-seg" role="tablist" aria-label="Channel">
           {ORDER.map((k) => <button key={k} type="button" role="tab" aria-selected={ch === k} className={ch === k ? "on" : ""} onClick={() => setCh(k)}><ChannelBadge ch={k} size="sm" />{CHANNELS[k].name}</button>)}
         </div>
-        <p className="muted ux-micro">{botOff ? NO_OWN_BOT : ch === "discord" ? `From ${ownBot.name}, your own bot, to someone in your Discord server.` : ch === "kreo" ? `To a KREO creator who’s in your Discord server, as a DM from ${ownBot.name}. Discord only lets your bot DM people who share a server with it.` : tiktokOff ? "KREO has no TikTok API of its own. Connect Euka or Cruva in Settings → CRM & data to send TikTok Shop DMs." : "A TikTok Shop DM from your shop, through Euka (replies show up here) or Cruva."}</p>
+        <p className="muted ux-micro">{botOff ? <>{ownBot.msg} <button className="btn sm" type="button" onClick={() => { onClose(); go("workspace", { set: "bot" }); }}>Open Bot &amp; server</button></> : ch === "discord" ? `From ${ownBot.name} to someone in your Discord server.` : ch === "kreo" ? `To a KREO creator who’s in your Discord server, as a DM from ${ownBot.name}. Discord only lets your bot DM people who share a server with it.` : tiktokOff ? "KREO has no TikTok API of its own. Connect Euka or Cruva in Settings → CRM & data to send TikTok Shop DMs." : "A TikTok Shop DM from your shop, through Euka (replies show up here) or Cruva."}</p>
         {ch === "tiktok" ? (
           <label className="field">TikTok handle<input className="input" placeholder="@creator" value={handle} disabled={tiktokOff} onChange={(e) => setHandle(e.target.value)} /></label>
         ) : to ? (

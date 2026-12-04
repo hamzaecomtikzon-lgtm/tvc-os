@@ -1,26 +1,28 @@
 /*
- * Each brand's own Discord bot. Without one, a workspace talks through the shared brand bot
- * (DISCORD_BOT_TOKEN), so every brand's creators get DMs from the same app. A brand that connects its
- * own app (Settings → Bot) gets DMs, posts, roles and replies from that app instead: its name and
- * picture, in its own DM thread.
+ * Customer-owned Discord bots: every workspace connects its own bot app, and every customer-facing Discord
+ * call it makes (DMs, inbox replies, welcome and onboarding, reminders, scheduled posts, roles, server sync)
+ * goes out as that bot. There is no shared fallback: a workspace without a working bot can't send anything
+ * on Discord (see NO_BOT in discord.js). The official KREO bot (kreo.js) is separate and never touched here.
  *
- * Discord has no API to create applications, so KREO makes bot apps ahead of time (BRAND_BOT_POOL).
- * "Activate" hands one to the brand and sets its Discord name and picture to the brand's choice; the
- * brand then authorizes it into their server. Customers never see a token. (A brand that already has
- * its own app can still paste its token, under Advanced in Settings.) Tokens are kept encrypted on the
- * server and never sent to the browser. Each brand bot has its own live connection (gateway); the
- * shared bot ignores servers whose brand has its own.
+ * The bot token is the only thing a customer enters. KREO checks it with Discord, reads the bot's id,
+ * application id, name and picture, and builds the "add to server" link. Tokens are encrypted at rest with
+ * KREO_SECRET_KEY (crmKeys.js), stored against the workspace, and never returned, logged or audited.
+ * A bot belongs to one workspace only (UNIQUE bot_id). Each bot has its own gateway connection; all are
+ * restored from the database when the backend starts.
  *
- *   GET    /api/bot          the workspace's bot: own or shared, who it is, live status, in the server or not
- *   POST   /api/bot          { name, avatar } activate a KREO brand bot with this name and picture (owners and admins)
- *   PUT    /api/bot          { token } connect a bot app the brand made itself (owners and admins)
- *   DELETE /api/bot          go back to the shared bot (the token is deleted)
+ *   GET    /api/bot                 the workspace's bot: who it is, status, server, intents (any member)
+ *   PUT    /api/bot  { token }      connect or replace the bot (owners and admins)
+ *   DELETE /api/bot                 disconnect it: token deleted, connection closed (owners and admins)
+ *   GET    /api/admin/bots          every workspace's bot status (KREO platform admins)
+ *   PUT    /api/admin/bots/<ns>     { token } connect or replace a workspace's bot (platform admins)
+ *   DELETE /api/admin/bots/<ns>     disconnect a workspace's bot (platform admins)
  */
 import { createHash } from "node:crypto";
 import { sql, store } from "./store.js";
 import { seal, unseal } from "./crmKeys.js";
-import { createDiscord, inWorkspace, setBotResolver, sharedDiscord } from "./discord.js";
-import { createGateway, gateway as sharedGateway } from "./gateway.js";
+import { createDiscord, inWorkspace, NO_BOT, setBotResolver, sharedDiscord } from "./discord.js";
+import { createGateway } from "./gateway.js";
+import { isPlatformAdmin, kreo } from "./kreo.js";
 import * as audit from "./audit.js";
 
 const fail = (status, message, code = "bad_request", field) => Object.assign(new Error(message), { status, code, field });
@@ -31,128 +33,106 @@ sql.exec(`
   CREATE TABLE IF NOT EXISTS brand_bots (
     ns TEXT PRIMARY KEY, enc TEXT NOT NULL, bot_id TEXT NOT NULL UNIQUE, added_at TEXT NOT NULL
   );
-  -- Bot apps KREO made ahead of time (BRAND_BOT_POOL). "Activate" hands one to a brand and gives it the
-  -- brand's name and picture, so customers never see a token. A released bot is retired, never reused:
-  -- its old DM threads carry the previous brand's conversations.
-  CREATE TABLE IF NOT EXISTS bot_pool (
-    bot_id TEXT PRIMARY KEY, enc TEXT NOT NULL, added_at TEXT NOT NULL,
-    ns TEXT, claimed_at TEXT, retired_at TEXT
-  );
 `);
-try { sql.exec("ALTER TABLE brand_bots ADD COLUMN managed INTEGER NOT NULL DEFAULT 0"); } catch { /* already there */ }
+for (const col of ["managed INTEGER NOT NULL DEFAULT 0", "app_id TEXT", "name TEXT", "avatar TEXT", "status TEXT NOT NULL DEFAULT 'connected'", "error TEXT", "guild_id TEXT", "updated_at TEXT"]) {
+  try { sql.exec("ALTER TABLE brand_bots ADD COLUMN " + col); } catch { /* already there */ }
+}
 const q = {
-  all: sql.prepare("SELECT ns, enc, bot_id, managed FROM brand_bots"),
+  all: sql.prepare("SELECT * FROM brand_bots"),
   byBot: sql.prepare("SELECT ns FROM brand_bots WHERE bot_id = ?"),
-  put: sql.prepare("INSERT INTO brand_bots (ns, enc, bot_id, added_at, managed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (ns) DO UPDATE SET enc = excluded.enc, bot_id = excluded.bot_id, added_at = excluded.added_at, managed = excluded.managed"),
+  put: sql.prepare(`INSERT INTO brand_bots (ns, enc, bot_id, added_at, app_id, name, avatar, status, error, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'connected', NULL, ?)
+    ON CONFLICT (ns) DO UPDATE SET enc = excluded.enc, bot_id = excluded.bot_id, added_at = excluded.added_at, app_id = excluded.app_id, name = excluded.name,
+    avatar = excluded.avatar, status = 'connected', error = NULL, managed = 0, updated_at = excluded.updated_at`),
+  status: sql.prepare("UPDATE brand_bots SET status = ?, error = ?, updated_at = ? WHERE ns = ?"),
+  profile: sql.prepare("UPDATE brand_bots SET name = ?, avatar = ?, updated_at = ? WHERE ns = ?"),
+  guild: sql.prepare("UPDATE brand_bots SET guild_id = ? WHERE ns = ?"),
   del: sql.prepare("DELETE FROM brand_bots WHERE ns = ?"),
-  poolHas: sql.prepare("SELECT bot_id FROM bot_pool WHERE bot_id = ?"),
-  poolAdd: sql.prepare("INSERT INTO bot_pool (bot_id, enc, added_at) VALUES (?, ?, ?)"),
-  poolFree: sql.prepare("SELECT bot_id, enc FROM bot_pool WHERE ns IS NULL AND retired_at IS NULL ORDER BY added_at, bot_id"),
-  poolClaim: sql.prepare("UPDATE bot_pool SET ns = ?, claimed_at = ? WHERE bot_id = ? AND ns IS NULL AND retired_at IS NULL"),
-  poolRetire: sql.prepare("UPDATE bot_pool SET retired_at = ? WHERE bot_id = ?"),
-  poolCount: sql.prepare("SELECT COUNT(*) AS n FROM bot_pool WHERE ns IS NULL AND retired_at IS NULL"),
+  brand: sql.prepare("SELECT brand FROM users WHERE id = ? OR workspace_id = ? ORDER BY (id = ?) DESC LIMIT 1"),
 };
-const poolLeft = () => Number(q.poolCount.get().n);
 
-/** ns → { token, botId, client, gw } for every workspace with its own bot. */
+/** ns → { botId, client, gw, invalid } for every workspace with a connected bot. */
 const bots = new Map();
 let handler = null; // gateway events go here (bot.js onEvent), set by startBrandBots
 
-function build(ns, token, botId, managed = false) {
-  const client = createDiscord({ getToken: () => token });
-  const gw = createGateway(client, { browser: "kreo-brand" });
-  return { token, botId, client, gw, managed };
+const BAD_TOKEN = "Discord no longer accepts this bot’s token (it was reset or the app was deleted). Replace the token in Settings → Bot & server.";
+function build(ns, token, botId) {
+  const b = { botId, invalid: false };
+  // A 401 from Discord means the token is dead: pause this workspace's Discord work until it's replaced.
+  b.client = createDiscord({ getToken: () => token, onAuthError: () => markInvalid(ns, b) });
+  b.gw = createGateway(b.client, { browser: "kreo-brand" });
+  return b;
+}
+function markInvalid(ns, b) {
+  if (b.invalid || bots.get(ns) !== b) return;
+  b.invalid = true;
+  b.gw.stop();
+  q.status.run("invalid", BAD_TOKEN, now(), ns);
+  console.warn(`[brand bot ${ns}] token rejected by Discord; paused until it's replaced`);
 }
 function listen(ns, b) {
-  if (handler) b.gw.start((type, d) => inWorkspace(ns, () => handler(type, d, ns))).catch((e) => console.error(`[brand bot ${ns}]`, e.message));
+  if (handler && !b.invalid) b.gw.start((type, d) => inWorkspace(ns, () => handler(type, d, ns))).catch((e) => console.error(`[brand bot ${ns}]`, e.message));
 }
 
 for (const row of q.all.all()) {
-  try { bots.set(row.ns, build(row.ns, unseal(row.enc), row.bot_id, !!row.managed)); } catch { /* the server key changed: the brand reconnects */ }
+  try {
+    const b = build(row.ns, unseal(row.enc), row.bot_id);
+    b.invalid = row.status === "invalid";
+    bots.set(row.ns, b);
+  } catch { q.status.run("invalid", "KREO can’t read the saved token (the server key changed). Connect the bot again.", now(), row.ns); }
 }
-// Every `discord` call made as a workspace with its own bot goes out as that bot.
+// Every `discord` call made as a workspace goes out as that workspace's bot, and only that one.
 setBotResolver((ns) => (ns && bots.get(ns)?.client) || null);
 
 export const hasOwnBot = (ns) => Boolean(ns && bots.has(ns));
-/** The workspace's own bot client (never the shared one), or null when it hasn't activated or connected one. */
+/** The workspace's bot can send right now (connected and its token still accepted). Automations pause otherwise. */
+export const botReady = (ns) => Boolean(ns && bots.has(ns) && !bots.get(ns).invalid);
+/** The workspace's own bot client, or null. */
 export const ownDiscord = (ns) => (ns && bots.get(ns)?.client) || null;
-/** The workspace's own bot for messages that must come from the brand (the inbox): never KREO's or the shared bot. */
-export function ownBotOrThrow(ns) {
-  const c = ownDiscord(ns);
-  if (!c) throw Object.assign(new Error("Messages from the inbox only go out from your own bot. Activate it in Settings → Bot & server first."), { status: 409, code: "no_own_bot" });
-  return c;
-}
-/** The live connection status for this workspace's bot (its own, or the shared one). */
-export const botGateway = (ns) => (hasOwnBot(ns) ? bots.get(ns).gw.status : sharedGateway.status);
 
-/** Connect every brand bot (once, at server start). `onEvent(type, data, ns)` gets their events. */
+/** The bot the inbox sends from: the workspace's own, working bot. Throws NO_BOT (or the token problem) otherwise. */
+export function ownBotOrThrow(ns) {
+  const b = ns && bots.get(ns);
+  if (!b) throw fail(409, NO_BOT, "no_own_bot");
+  if (b.invalid) throw fail(409, BAD_TOKEN, "bad_token");
+  return b.client;
+}
+/** The live connection status of this workspace's bot. */
+export const botGateway = (ns) => bots.get(ns)?.gw.status || { connected: false, members: false, content: false, error: hasOwnBot(ns) ? null : NO_BOT, since: null };
+
+/** Connect every saved bot (once, at server start). `onEvent(type, data, ns)` gets their events. */
 export function startBrandBots(onEvent) {
   handler = onEvent;
   for (const [ns, b] of bots) listen(ns, b);
-  if (bots.size) console.log(`Brand bots: ${bots.size} connected`);
-  loadPool().catch((e) => console.error("[bot pool]", e.message));
+  if (bots.size) console.log(`Customer bots: ${bots.size} restored`);
 }
 
 /**
- * Read BRAND_BOT_POOL (bot tokens, comma or newline separated) into the pool. Each new token is checked
- * with Discord once; tokens already in the pool, the shared bot and bots a brand connected are skipped.
- */
-export async function loadPool(raw = process.env.BRAND_BOT_POOL || "") {
-  const tokens = [...new Set(raw.split(/[\s,]+/).map((t) => t.replace(/^Bot\s*/i, "").trim()).filter(Boolean))];
-  const shared = await sharedDiscord.info();
-  let added = 0;
-  for (const token of tokens) {
-    const info = await createDiscord({ getToken: () => token }).info();
-    if (!info.configured) { console.error(`[bot pool] Discord refused a pool token ending …${token.slice(-4)}`); continue; }
-    const id = info.bot.id;
-    if ((shared.configured && shared.bot.id === id) || q.poolHas.get(id) || q.byBot.get(id)) continue;
-    q.poolAdd.run(id, seal(token), now());
-    added++;
-  }
-  const left = poolLeft();
-  if (tokens.length) console.log(`Brand bot pool: ${left} ready${added ? ` (${added} new)` : ""}`);
-  if (tokens.length && left < 3) console.warn(`[bot pool] Only ${left} bots left. Create more apps in the Developer Portal and add their tokens to BRAND_BOT_POOL.`);
-  return { added, left };
-}
-
-/** Hand a ready pool bot to this workspace. Returns it, or null when the pool is empty. */
-function claimFromPool(ns) {
-  for (const row of q.poolFree.all()) {
-    let token;
-    try { token = unseal(row.enc); } catch { q.poolRetire.run(now(), row.bot_id); continue; }
-    if (!q.poolClaim.run(ns, now(), row.bot_id).changes) continue;
-    return { token, botId: row.bot_id };
-  }
-  return null;
-}
-
-/**
- * A brand bot can change its own Discord name and picture (the shared one can't: it's every brand's).
- * That is what creators see in their DM list. Returns a warning when Discord refused, or null.
+ * Give the workspace's bot the brand's name and picture as its Discord profile (what creators see in DMs).
+ * Only this workspace's bot is changed. Returns a warning when Discord refused, or null.
  */
 export async function applyOwnProfile(ns, { name, avatar }) {
   const b = bots.get(ns);
-  if (!b) return null;
+  if (!b || b.invalid) return null;
   const username = String(name || "").trim().slice(0, 32);
   // Only send what changed: Discord allows a bot about two renames an hour, so a repeat must not use one up.
   const meta = store.get(ns, "integrations/bot") || {};
   const current = (await b.client.info()).bot?.name;
-  const shared = await sharedDiscord.info();
-  const posing = shared.configured && username === shared.bot.name; // never take the shared bot's name
   const avatarSig = avatar?.startsWith("data:image/") ? createHash("sha1").update(avatar).digest("hex") : "";
   const body = {
-    ...(username.length >= 2 && username !== current && !posing ? { username } : {}),
+    ...(username !== current && !badBotName(username) ? { username } : {}),
     ...(avatarSig && avatarSig !== meta.avatarSig ? { avatar } : {}),
   };
   if (!Object.keys(body).length) return null;
   try {
     await b.client.call("PATCH", "/users/@me", body);
     b.client.reset();
-    store.update(ns, "integrations/bot", { ...(body.username ? { name: username } : {}), ...(body.avatar ? { avatarSig } : {}) });
+    const info = await b.client.info();
+    if (info.configured) q.profile.run(info.bot.name, info.bot.avatar, now(), ns);
+    store.set(ns, "integrations/bot", { ...meta, ...(body.username ? { name: username } : {}), ...(body.avatar ? { avatarSig } : {}) });
     return null;
   } catch (e) {
     // Discord limits how often a bot may rename itself (about twice an hour).
-    return e.status === 429 || /too many|rate/i.test(e.message) ? "Discord only lets a bot change its own name a couple of times an hour. The new name applies in the server now; try again later for DMs."
+    return e.status === 429 || /too many|rate/i.test(e.message) ? "Discord only lets a bot change its name a couple of times an hour. The new name applies in the server now; save again later for DMs."
       : "Couldn’t update the bot’s Discord profile: " + e.message;
   }
 }
@@ -166,32 +146,106 @@ function badBotName(name) {
   return null;
 }
 
-/* ---------------------------------------------------------------- route */
+/* ---------------------------------------------------------------- connect / disconnect */
+
+const avatarUrl = (u) => (u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128` : null);
+const intentsOf = (flags = 0) => ({ members: Boolean(flags & ((1 << 14) | (1 << 15))), content: Boolean(flags & ((1 << 18) | (1 << 19))) });
+
+/** Check a token with Discord and read who it is. Throws a clear error for anything that isn't a usable bot token. */
+async function inspect(ns, raw) {
+  const token = String(raw || "").trim().replace(/^Bot\s+/i, "");
+  if (token.length < 50 || token.length > 120 || /\s/.test(token) || token.split(".").length !== 3) {
+    throw fail(400, "That doesn’t look like a bot token. In the Discord Developer Portal open your app → Bot → Reset Token, then copy the whole token.", "bad_token", "token");
+  }
+  const probe = createDiscord({ getToken: () => token });
+  let u, app;
+  try {
+    u = await probe.call("GET", "/users/@me");
+    app = await probe.call("GET", "/oauth2/applications/@me");
+  } catch (e) {
+    if (e.status === 401) throw fail(400, "Discord didn’t accept that token. Use a bot token (Developer Portal → your app → Bot → Reset Token), not your personal Discord login.", "bad_token", "token");
+    throw fail(502, "Couldn’t reach Discord to check the token: " + e.message, "discord_unreachable");
+  }
+  if (!u?.bot) throw fail(400, "That’s a personal Discord account, not a bot. Use the token from your app’s Bot page in the Developer Portal.", "user_token", "token");
+  const kreoId = (process.env.KREO_DISCORD_CLIENT_ID || "").trim();
+  const k = kreo.configured() ? await kreo.info() : null;
+  if (u.id === kreoId || app?.id === kreoId || (k?.configured && k.bot.id === u.id)) {
+    throw fail(400, "That’s the KREO platform bot. Create your own application in the Discord Developer Portal and use its token.", "platform_bot", "token");
+  }
+  const s = sharedDiscord.configured() ? await sharedDiscord.info() : null;
+  if (s?.configured && s.bot.id === u.id) throw fail(400, "That’s a KREO system bot. Create your own application in the Discord Developer Portal and use its token.", "platform_bot", "token");
+  const taken = q.byBot.get(u.id);
+  if (taken && taken.ns !== ns) throw fail(409, "This bot is already connected to another KREO workspace. Each brand needs its own Discord application.", "bot_taken", "token");
+  return { token, botId: u.id, appId: app?.id || u.id, name: u.global_name || u.username, avatar: avatarUrl(u), intents: intentsOf(app?.flags) };
+}
+
+/** Connect (or replace) a workspace's bot. `actor` is who did it, for the audit log. */
+async function connect(ns, raw, actor, byAdmin = false) {
+  const t = await inspect(ns, raw);
+  const prev = bots.get(ns);
+  prev?.gw.stop(); // one gateway per bot: close the old connection before the new one opens
+  bots.delete(ns);
+  try {
+    q.put.run(ns, seal(t.token), t.botId, now(), t.appId, t.name, t.avatar, now());
+  } catch (e) {
+    if (prev) { bots.set(ns, prev); listen(ns, prev); }
+    if (/UNIQUE/i.test(e.message)) throw fail(409, "This bot is already connected to another KREO workspace. Each brand needs its own Discord application.", "bot_taken", "token");
+    throw e;
+  }
+  const b = build(ns, t.token, t.botId);
+  bots.set(ns, b);
+  listen(ns, b);
+  const replaced = prev && prev.botId !== t.botId;
+  store.set(ns, "integrations/bot", { own: true, botId: t.botId, appId: t.appId, name: t.name, avatar: t.avatar, addedAt: now(), by: actor.name });
+  audit.log(ns, actor, {
+    category: "bot", action: prev ? "bot.own_replace" : "bot.own_connect", label: t.name,
+    summary: `${prev ? "Replaced the token of" : "Connected"} the workspace’s Discord bot ${t.name}${replaced ? " (a different bot than before)" : ""}${byAdmin ? " (by a KREO admin)" : ""}.`,
+  });
+  return t.intents;
+}
+
+async function disconnect(ns, actor, byAdmin = false) {
+  const b = bots.get(ns);
+  const name = store.get(ns, "integrations/bot")?.name || "the Discord bot";
+  b?.gw.stop();
+  bots.delete(ns);
+  q.del.run(ns);
+  store.remove(ns, "integrations/bot");
+  if (b) audit.log(ns, actor, { category: "bot", action: "bot.own_disconnect", label: name, summary: `Disconnected ${name}${byAdmin ? " (by a KREO admin)" : ""}. Discord messaging is paused until a bot is connected.` });
+}
+
+/* ---------------------------------------------------------------- views and routes */
 
 async function view(ns) {
   const gid = store.get(ns, "workspace/main")?.guildId || "";
   const b = bots.get(ns);
-  const s = await sharedDiscord.info();
-  const shared = s.configured ? { name: s.bot.name, avatar: s.bot.avatar } : null;
-  // canActivate: KREO has a ready bot to hand out, so the brand only picks a name and picture.
-  if (!b) return { own: false, shared, canActivate: poolLeft() > 0, portal: PORTAL };
-  const info = await b.client.info();
-  let inGuild = null;
-  if (gid && info.configured) {
-    try { await b.client.call("GET", `/guilds/${gid}`); inGuild = true; } catch (e) { inGuild = e.status === 403 || e.status === 404 ? false : null; }
+  const row = q.all.all().find((r) => r.ns === ns);
+  if (!b) return { own: false, portal: PORTAL, error: row?.error || null };
+  const info = b.invalid ? { configured: false } : await b.client.info();
+  let inGuild = null, intents = null;
+  if (info.configured) {
+    if (gid) {
+      try { await b.client.call("GET", `/guilds/${gid}`); inGuild = true; } catch (e) { inGuild = e.status === 403 || e.status === 404 ? false : null; }
+      if (inGuild && row?.guild_id !== gid) q.guild.run(gid, ns);
+    }
+    try { intents = intentsOf((await b.client.call("GET", "/oauth2/applications/@me")).flags); } catch { /* shown as unknown */ }
   }
+  const g = gid ? store.get(ns, "discord/" + gid) : null;
   return {
     own: true,
-    managed: b.managed,
-    shared,
-    bot: info.configured ? info.bot : null,
-    error: info.configured ? null : info.error || "Discord didn’t accept the saved token. Connect the bot again.",
+    bot: info.configured ? info.bot : row ? { id: row.bot_id, name: row.name, avatar: row.avatar } : null,
+    appId: row?.app_id || b.botId,
+    status: b.invalid ? "invalid" : info.configured ? "connected" : "error",
+    error: b.invalid ? row?.error || BAD_TOKEN : info.configured ? null : info.error || "Discord didn’t answer. Try again in a moment.",
     inviteUrl: info.inviteUrl ? info.inviteUrl + (gid ? `&guild_id=${gid}&disable_guild_select=true` : "") : null,
     gateway: b.gw.status,
+    intents,
+    perms: inGuild && g ? { manageChannels: g.canManageChannels !== false, manageRoles: g.canManageRoles !== false } : null,
     guildId: gid,
     inGuild,
     portal: PORTAL,
-    meta: store.get(ns, "integrations/bot") || null,
+    connectedAt: row?.added_at || null,
+    updatedAt: row?.updated_at || null,
   };
 }
 
@@ -199,86 +253,45 @@ export async function botRoute({ m, user, readJson }) {
   const ns = user.workspace;
   const admin = user.role === "Owner" || user.role === "Admin";
   const needAdmin = () => { if (!admin) throw fail(403, "Only the workspace owner or an admin can change the bot.", "forbidden"); };
-
   if (m === "GET") return view(ns);
-
-  // Activate: KREO hands the brand a ready bot and gives it the brand's name and picture. No token involved.
-  if (m === "POST") {
-    needAdmin();
-    const body = (await readJson()) || {};
-    const name = String(body.name || "").trim();
-    const nameError = badBotName(name);
-    if (nameError) throw fail(400, nameError, "bad_name", "name");
-    const s = await sharedDiscord.info();
-    if (s.configured && name === s.bot.name) throw fail(400, "That’s the shared bot’s name. Give your bot your brand’s name.", "bad_name", "name");
-    const avatar = typeof body.avatar === "string" && body.avatar.startsWith("data:image/") ? body.avatar : "";
-    if (!bots.has(ns)) {
-      const got = claimFromPool(ns);
-      if (!got) {
-        console.warn(`[bot pool] Empty: workspace ${ns} tried to activate a brand bot. Add tokens to BRAND_BOT_POOL.`);
-        throw fail(503, "We’re getting more brand bots ready. Try again in a little while; your settings are saved.", "pool_empty");
-      }
-      q.put.run(ns, seal(got.token), got.botId, now(), 1);
-      const b = build(ns, got.token, got.botId, true);
-      bots.set(ns, b);
-      listen(ns, b);
-      store.set(ns, "integrations/bot", { own: true, managed: true, botId: got.botId, name, avatar: "", addedAt: now(), by: user.name });
-      audit.log(ns, audit.actorOf(user), { category: "bot", action: "bot.activate", label: name, summary: `Activated the brand bot ${name}. DMs, posts and replies now come from it.` });
-      const left = poolLeft();
-      if (left < 3) console.warn(`[bot pool] Only ${left} bots left. Create more apps and add their tokens to BRAND_BOT_POOL.`);
-    }
-    const warning = await applyOwnProfile(ns, { name, avatar });
-    return { ...(await view(ns)), warning };
-  }
-
   if (m === "PUT") {
     needAdmin();
-    const body = await readJson();
-    const token = String(body?.token || "").trim().replace(/^Bot\s+/i, "");
-    if (token.length < 50 || token.length > 120 || /\s/.test(token) || token.split(".").length !== 3) {
-      throw fail(400, "That doesn’t look like a bot token. In the Developer Portal open your app → Bot → Reset Token, then copy the whole token.", "bad_token", "token");
-    }
-    const probe = createDiscord({ getToken: () => token });
-    const info = await probe.info();
-    if (!info.configured) throw fail(400, "Discord didn’t accept that token. Reset it in the Developer Portal (your app → Bot → Reset Token) and paste the new one.", "bad_token", "token");
-    const botId = info.bot.id;
-    const shared = await sharedDiscord.info();
-    if (shared.configured && shared.bot.id === botId) throw fail(400, "That’s the shared KREO bot. Create a new application for your brand in the Developer Portal and use its token.", "shared_bot", "token");
-    const taken = q.byBot.get(botId);
-    if (taken && taken.ns !== ns) throw fail(409, "This bot is already connected to another KREO workspace. Each brand needs its own Discord application.", "bot_taken", "token");
-    let intents = { members: false, content: false };
-    try { intents = await probe.intents(); } catch { /* checked again when it connects */ }
-
-    const prev = bots.get(ns);
-    prev?.gw.stop();
-    if (prev?.managed && prev.botId !== botId) q.poolRetire.run(now(), prev.botId);
-    q.put.run(ns, seal(token), botId, now(), 0);
-    const b = build(ns, token, botId);
-    bots.set(ns, b);
-    listen(ns, b);
-    store.set(ns, "integrations/bot", { own: true, botId, name: info.bot.name, avatar: info.bot.avatar, addedAt: now(), by: user.name });
-    audit.log(ns, audit.actorOf(user), { category: "bot", action: "bot.own_connect", label: info.bot.name, summary: `Connected the brand’s own bot ${info.bot.name}. DMs and posts now come from it.` });
+    const intents = await connect(ns, (await readJson())?.token, audit.actorOf(user));
     return { ...(await view(ns)), intents };
   }
-
   if (m === "DELETE") {
     needAdmin();
-    const b = bots.get(ns);
-    if (!b) return view(ns);
-    b.gw.stop();
-    bots.delete(ns);
-    q.del.run(ns);
-    if (b.managed) {
-      // A KREO bot leaves the brand's servers and is retired: its DM threads belong to this brand.
-      try {
-        for (const g of await b.client.call("GET", "/users/@me/guilds")) await b.client.call("DELETE", `/users/@me/guilds/${g.id}`).catch(() => {});
-      } catch { /* best effort */ }
-      q.poolRetire.run(now(), b.botId);
-    }
-    const name = store.get(ns, "integrations/bot")?.name || "its own bot";
-    store.remove(ns, "integrations/bot");
-    audit.log(ns, audit.actorOf(user), { category: "bot", action: "bot.own_disconnect", label: name, summary: `Disconnected ${name}. The workspace uses the shared bot again.` });
+    await disconnect(ns, audit.actorOf(user));
     return view(ns);
   }
   throw fail(405, "Method not allowed.");
+}
+
+/** KREO platform admins helping a customer: see every workspace's bot status, replace or disconnect. Never the token. */
+export async function adminBotRoute({ p, m, user, readJson }) {
+  if (!isPlatformAdmin(user)) throw fail(404, "Not found.", "not_found");
+  const actor = { ...audit.actorOf(user), role: "KREO admin" };
+  if (p === "/api/admin/bots" && m === "GET") {
+    const rows = new Map(q.all.all().map((r) => [r.ns, r]));
+    return {
+      workspaces: store.workspaces().map(({ ns, ws }) => {
+        const r = rows.get(ns);
+        const b = bots.get(ns);
+        return {
+          ns, brand: q.brand.get(ns, ns, ns)?.brand || ns, guildId: ws.guildId || null,
+          bot: r ? { id: r.bot_id, appId: r.app_id, name: r.name, avatar: r.avatar } : null,
+          status: !r ? "none" : b && !b.invalid ? (b.gw.status.connected ? "connected" : "connecting") : "invalid",
+          error: r?.error || (b?.gw.status.error ?? null), connectedAt: r?.added_at || null, updatedAt: r?.updated_at || null,
+        };
+      }),
+    };
+  }
+  const one = /^\/api\/admin\/bots\/([\w-]{1,80})$/.exec(p);
+  if (one) {
+    const ns = one[1];
+    if (!store.workspaces().some((w) => w.ns === ns)) throw fail(404, "No such workspace.", "not_found");
+    if (m === "PUT") { const intents = await connect(ns, (await readJson())?.token, actor, true); return { ok: true, intents, bot: (await view(ns)).bot }; }
+    if (m === "DELETE") { await disconnect(ns, actor, true); return { ok: true }; }
+  }
+  throw fail(404, "Not found.", "not_found");
 }

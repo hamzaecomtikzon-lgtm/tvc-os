@@ -5,7 +5,7 @@
  */
 import { store } from "./store.js";
 import { discord, inWorkspace, memberRow } from "./discord.js";
-import { hasOwnBot } from "./brandBots.js";
+import { botReady } from "./brandBots.js";
 import { ai } from "./ai.js";
 import { ymd } from "./dates.js";
 import { approveDrafts, autosOf, cfgOf, obOf, reviewable, startJob, tellMods } from "./jobs.js";
@@ -316,8 +316,8 @@ export async function startOnboarding(ns, g, member) {
 
 async function onDm(d, via = null) {
   if (d.author?.bot) return;
-  // A brand's own bot only hears its own creators; the shared bot only the workspaces without one.
-  const mine = (ns) => (via ? ns === via : !hasOwnBot(ns));
+  // A workspace's bot only hears its own creators.
+  const mine = (ns) => ns === via;
   // The same person can be in several workspaces' servers: the latest thread wins.
   let hit = store.everywhere("dms/" + d.author.id).filter((h) => mine(h.ns)).sort((a, b) => (b.doc.updatedAt || "").localeCompare(a.doc.updatedAt || ""))[0];
   if (!hit) {
@@ -412,7 +412,8 @@ async function onboardingDone(ns, g, t, ob) {
 /** One friendly nudge to members who haven't answered the welcome DM. Called by the scheduler. */
 export async function sendReminders() {
   for (const { ns, ws } of store.workspaces()) {
-    if (!ws.guildId || !ws.done || cfgOf(ns, ws.guildId).reminders === false) continue;
+    // Paused while the workspace has no working bot of its own: nothing is sent, nothing is marked sent.
+    if (!ws.guildId || !ws.done || !botReady(ns) || cfgOf(ns, ws.guildId).reminders === false) continue;
     const hours = autosOf(ns, ws.guildId).onboarding?.reminderHours || 24;
     const cutoff = new Date(Date.now() - hours * 36e5).toISOString();
     const ob = obOf(ns, ws.guildId);
@@ -465,13 +466,14 @@ async function chatManager(ns, g, d) {
 }
 
 /**
- * Entry point for gateway events. `via` is the workspace whose own bot heard it, or null for the
- * shared bot. A server whose brand has its own bot is that bot's alone, so nothing is handled twice.
+ * Entry point for gateway events. `via` is the workspace whose own bot heard it. Each server belongs to one
+ * workspace and is handled only by that workspace's bot, so nothing is handled twice or by the wrong bot.
  */
 export function onEvent(type, d, via = null) {
+  if (!via) return; // only a workspace's own bot is listened to; there is no shared customer bot
   if (d?.guild_id) {
     const owner = nsOf(d.guild_id);
-    if (via ? owner !== via : owner && hasOwnBot(owner)) return;
+    if (owner !== via) return;
   }
   if (type === "MESSAGE_CREATE") return d.guild_id ? onGuildMessage(d) : onDm(d, via);
   if (type === "MESSAGE_REACTION_ADD") return onReaction(d);

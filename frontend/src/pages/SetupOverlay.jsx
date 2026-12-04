@@ -11,7 +11,7 @@ import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import { KreoSetupRow } from "../components/KreoConnect.jsx";
 import CrmConnect from "../components/CrmConnect.jsx";
 import StepBrand from "../components/SetupBrand.jsx";
-import { ActivateBot, ActiveBotNote, useOwnBot } from "../components/OwnBot.jsx";
+import { BotSteps, TokenForm, useOwnBot } from "../components/OwnBot.jsx";
 
 const initials = (s) => s.replace(/[^a-z0-9 ]/gi, " ").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -114,8 +114,6 @@ function StepBot({ ctx }) {
   const [problem, setProblem] = useState(""); // why the last check failed, in words
   const running = useRef(false);
   const ob = useOwnBot();
-  // Brand bots on offer and not active yet: "Activate" comes before adding anything to Discord.
-  const mustActivate = !!(ob.info?.canActivate && !ob.info.own);
   const reloadBot = ob.load;
   useEffect(() => { reloadBot(); }, [reloadBot, guild?.guildId, guilds?.length]);
 
@@ -143,7 +141,7 @@ function StepBot({ ctx }) {
     setBusy(false);
     if (!r.ok) {
       setProblem(r.error);
-      if (r.code === "not_configured" || r.code === "bad_token") checkDiscord();
+      if (r.code === "not_configured" || r.code === "bad_token" || r.code === "no_own_bot") checkDiscord();
       return false;
     }
     setProblem("");
@@ -202,18 +200,20 @@ function StepBot({ ctx }) {
 
   let inviteBlock;
   if (discordInfo.configured === false) {
+    // The workspace connects its own bot: the token is the only thing it enters.
     inviteBlock = (
-      <div className="k-waitbox">
+      <div className="k-waitbox ob-k">
         <div className="k-wt">
           <span className="k-todo-i"><Icon name="plug" size={16} /></span>
           <div>
-            <b>The Discord bot isn’t connected yet</b>
-            <span>{discordInfo.error || <>Paste your bot token into <code>backend/.env</code> as <code>DISCORD_BOT_TOKEN</code>, then restart the backend.</>}</span>
+            <b>{ob.info?.own ? "Your Discord bot needs attention" : "Connect your Discord bot"}</b>
+            <span>{ob.info?.own ? discordInfo.error || ob.info.error : "Creators get DMs, posts and replies from your own bot, with your brand’s name and picture."}</span>
           </div>
         </div>
-        <div className="k-rowbtns">
-          <button className="k-btn subtle" type="button" onClick={async () => { if (!(await checkDiscord()).configured) toast("Still not connected. Restart the backend after saving the token."); }}><Icon name="redo" />Check again</button>
-        </div>
+        {ctx.isAdmin === false ? <span className="k-micro">Ask the workspace owner or an admin to connect it.</span> : <>
+          <BotSteps />
+          <TokenForm ob={ob} input="k-input" button="k-btn primary" label={ob.info?.own ? "Replace token" : "Connect bot"} />
+        </>}
       </div>
     );
   } else if (guild) {
@@ -296,7 +296,7 @@ function StepBot({ ctx }) {
           <label className="k-field">
             Bot name
             <input className="k-input" type="text" maxLength={32} value={bot.name} placeholder="Glow Lab Bot" onChange={(e) => setBot({ name: e.target.value })} />
-            <small>{mustActivate || ob.info?.own ? "Creators see this name in DMs, posts and replies. Change it any time." : "Set as the bot’s nickname in your server. Change it any time."}</small>
+            <small>Creators see this name in DMs, posts and replies. Change it any time.</small>
           </label>
           <div className="k-field">
             Profile picture
@@ -329,9 +329,7 @@ function StepBot({ ctx }) {
           </div>
         </div>
       </div>
-      <ActivateBot ob={ob} name={botName} avatar={bot.avatar} />
-      <ActiveBotNote ob={ob} />
-      {(!mustActivate || guild) && inviteBlock}
+      {inviteBlock}
       <Footer back={() => goStep(1)}>
         <button className="k-btn primary" type="button" disabled={!guild || busy} onClick={next}>Continue <Icon name="arrow" /></button>
       </Footer>

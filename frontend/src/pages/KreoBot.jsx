@@ -4,6 +4,7 @@ import { api } from "../services/api.js";
 import { Empty, Ico, PageHead, Skel, Tabs } from "../components/ui.jsx";
 import { CreatorDatabase, InviteCreators } from "../components/KreoCreators.jsx";
 import KreoInbox from "../components/KreoInbox.jsx";
+import CustomerBots from "../components/CustomerBots.jsx";
 
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -79,14 +80,14 @@ export default function KreoBot() {
           {st.error && <p className="kb-err">{st.error}</p>}
         </section>
 
-        {!st.configured ? <section className="card2"><Setup /></section> : (
+        {!st.configured ? <><section className="card2"><Setup /></section><CustomerBots /></> : (
           <>
             <Tabs value={tab} onChange={go} tabs={KB_TABS.map(([k, label, icon]) => [k, <><Ico name={icon} />{label}</>])} />
 
             {tab === "overview" && (
               <div className="kb-grid">
                 <section className="card2">
-                  <div className="h"><h3>Status</h3><p>Connecting, disconnecting or restarting KREO never affects the brand bots.</p></div>
+                  <div className="h"><h3>Status</h3><p>Connecting, disconnecting or restarting KREO never affects customer bots.</p></div>
                   <div className="kb-facts">
                     <div><span>Live events</span><b>{g.connected ? `Connected${g.since ? " since " + when(g.since) : ""}` : g.error || (g.off ? "Off (KREO_DISCORD_GATEWAY=off)" : "Not connected")}</b></div>
                     <div><span>Server Members intent</span><b>{membersOn ? "On" : "Off"}</b></div>
@@ -123,6 +124,7 @@ export default function KreoBot() {
 
             {tab === "creators" && <CreatorDatabase reloadKey={sentAt} />}
             {tab === "invite" && (hasServers ? <InviteCreators guilds={st.guilds} membersIntent={membersOn} onSent={() => { setSentAt(Date.now()); }} /> : noServer)}
+            {tab === "bots" && <CustomerBots />}
             {tab === "messages" && (hasServers ? <KreoInbox guilds={st.guilds} botName={st.bot.name} botAvatar={st.bot.avatar} /> : noServer)}
           </>
         )}
@@ -137,6 +139,7 @@ export const KB_TABS = [
   ["creators", "Creator database", "users", "Everyone who joined or was invited, with level and GMV"],
   ["invite", "Invite creators", "send", "Send the Join KREO button, and turn auto-invite on or off"],
   ["messages", "Messages", "chat", "KREO’s inbox: reply to creators and start new conversations"],
+  ["bots", "Customer bots", "server", "Each workspace’s own Discord bot: status, connect a token for a customer, disconnect"],
 ];
 
 function Check({ ok, title, fix }) {

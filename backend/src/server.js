@@ -15,6 +15,7 @@
  *   GET|POST /api/join/<token>                 the creator join page behind KREO's invite button (public, see creators.js)
  *   /api/kreo/creators, /api/kreo/invite       the KREO creator database (platform admins only, see creators.js)
  *   /api/creator-search                        AI creator search + outreach, for brands: KREO (search.js), Discord and TikTok (sources.js)
+ *   /api/bot, /api/admin/bots                  the workspace's own Discord bot; platform admins assist (see brandBots.js)
  *   /api/inbox/*                               the brand inbox: DMs from the brand's own bot only, mark read (see inbox.js)
  */
 import "./env.js";
@@ -22,12 +23,11 @@ import { createServer } from "node:http";
 import { auth } from "./auth.js";
 import { store } from "./store.js";
 import { discord, inWorkspace, setWorkspace, sharedDiscord } from "./discord.js";
-import { botGateway, botRoute, hasOwnBot, startBrandBots } from "./brandBots.js";
+import { adminBotRoute, botGateway, botReady, botRoute, hasOwnBot, startBrandBots } from "./brandBots.js";
 import { crmFor, crmSource, cruvaKeyFor, forgetCruvaKey, forgetOtherCrm, verifyCruvaKey } from "./crm.js";
 import { verifyReacherKey } from "./crmMore.js";
 import { crmKeys } from "./crmKeys.js";
 import { cfgOf, claimedByOther, startJob, startScheduler } from "./jobs.js";
-import { gateway } from "./gateway.js";
 import { onEvent } from "./bot.js";
 import { ai } from "./ai.js";
 import { DEFAULT_THEME, brandInfo } from "./brandTheme.js";
@@ -172,7 +172,7 @@ async function route(req, res) {
   const user = auth.user(req);
   if (!user) throw fail(401, "Sign in first.", "signed_out");
   const ns = user.workspace;
-  setWorkspace(ns); // from here on, `discord` talks as this workspace's bot (its own, or the shared one)
+  setWorkspace(ns); // from here on, `discord` talks as this workspace's own bot (never another one)
   const cid = String(req.headers["x-client-id"] || "");
   const admin = user.role === "Owner" || user.role === "Admin";
   const needAdmin = () => { if (!admin) throw fail(403, "Your role can’t change this. Ask the workspace owner.", "forbidden"); };
@@ -191,6 +191,7 @@ async function route(req, res) {
   // The brand's own Discord bot (instead of the shared one): connect with its token, check it, disconnect.
   // The inbox: Discord messages from the brand's own bot only, mark KREO and TikTok conversations read (see inbox.js).
   if (p.startsWith("/api/inbox/")) return send(res, 200, await inboxRoute({ p, m, user, readJson: () => readJson(req) }));
+  if (p.startsWith("/api/admin/bots")) return send(res, 200, await adminBotRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p === "/api/bot") return send(res, 200, await botRoute({ m, user, readJson: () => readJson(req) }));
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
@@ -415,20 +416,16 @@ createServer((req, res) => {
   process.exit(1);
 }).listen(PORT, () => {
   console.log(`Kreo API on http://localhost:${PORT}`);
-  sharedDiscord.info().then((d) => console.log(d.configured ? `Discord bot: ${d.bot.name} (${d.bot.id})` : `Discord: not connected. ${d.error || "Add DISCORD_BOT_TOKEN to backend/.env."}`));
+  // DISCORD_BOT_TOKEN (the old shared bot) no longer serves customers; it is only read to refuse it as a customer bot.
+  if (sharedDiscord.configured()) console.log("DISCORD_BOT_TOKEN is set but unused for customers: each workspace connects its own bot in Settings → Bot & server.");
 });
 startScheduler();
-// The shared bot's events (`ns` null); brands with their own bot get theirs over its own connection.
-gateway.start((type, d) => onEvent(type, d, null)).then((started) => {
-  if (!started) return;
-  const g = gateway.status;
-  console.log(g.error ? `Discord live events: ${g.error}` : `Discord live events: on (member joins: ${g.members ? "yes" : "no, Server Members Intent is off"}; message text: ${g.content ? "yes" : "no, Message Content Intent is off"})`);
-});
 // The official KREO bot connects on its own; it never waits for, or stops, the brand bot.
 startKreo();
 // Joined KREO creators: re-read their numbers from the CRM once a day.
 startCreatorRefresh();
 startEukaSync();
+// Each customer bot has its own live connection, restored from the database.
 startBrandBots(onEvent);
 // Bring each workspace's channels and member list up to date.
-for (const { ns, ws } of store.workspaces()) if (ws.guildId && (hasOwnBot(ns) || sharedDiscord.configured())) startJob(ns, "sync");
+for (const { ns, ws } of store.workspaces()) if (ws.guildId && botReady(ns)) startJob(ns, "sync");

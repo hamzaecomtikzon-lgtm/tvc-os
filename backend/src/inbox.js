@@ -6,8 +6,8 @@
  *   outreach/tt-<handle>  TikTok Shop DMs, sent through Euka or Cruva (answered with /api/creator-search/tiktok/<h>/reply)
  *   inbox/<personKey>     the team's star and internal notes on a person (written by the browser)
  *
- * Every Discord message sent from the inbox goes out from the brand's OWN bot (the one it activated or
- * connected in Settings → Bot & server). Never from the KREO bot or the shared bot: without its own bot, the
+ * Every Discord message sent from the inbox goes out from the workspace's OWN bot (connected with its token
+ * in Settings → Bot & server). Never from the KREO bot or any shared bot: without its own working bot, the
  * workspace can read the inbox but not send. Discord only lets a bot DM people who share a server with it, so
  * a creator reached through KREO can be answered once they've joined the brand's server.
  *
