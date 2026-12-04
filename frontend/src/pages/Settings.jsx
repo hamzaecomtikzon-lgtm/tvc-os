@@ -10,6 +10,7 @@ import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import LogoCropper from "../components/LogoCropper.jsx";
 import { KreoCard } from "../components/KreoConnect.jsx";
 import { EukaCard } from "../components/EukaConnect.jsx";
+import CrmConnect from "../components/CrmConnect.jsx";
 import { OwnBotCard } from "../components/OwnBot.jsx";
 const TABS = [["workspace", "Workspace", "home"], ["bot", "Bot & server", "server"], ["channels", "Channels", "hash"], ["crm", "CRM & data", "plug"], ["team", "Team", "users"], ["notifications", "Notifications", "bell"], ["billing", "Plan & billing", "card"]];
 const PANELS = { workspace: Workspace, bot: Bot, channels: Channels, crm: Crm, team: Team, notifications: Notifications, billing: Billing };
@@ -316,40 +317,30 @@ function Channels() {
 }
 
 function Crm() {
-  const { ws, crmName, crmLive, crmConn, connectCrm, disconnectCrm, shops, shop, setShop, saveWs, cfg, saveCfg, refresh, toast, isAdmin } = useApp();
+  const { ws, crmName, crmLive, crmConn, disconnectCrm, shops, shop, setShop, saveWs, cfg, saveCfg, refresh, toast, isAdmin } = useApp();
   const pref = (k, v) => saveCfg({ ...cfg, [k]: v }, { sync: false }).then((ok) => ok && toast("Saved"));
   const [editing, setEditing] = useState(false);
-  const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [confirmOff, setConfirmOff] = useState(false);
   const own = !!crmConn?.readable;
   const unreadable = crmConn && !crmConn.readable;
-  const showForm = isAdmin && (editing || (!crmLive && !crmConn) || unreadable);
+  const provName = CRMS.find((x) => x.id === crmConn?.provider)?.name || crmName;
+  // The connect row shows until a CRM is connected, and again to switch CRM or replace a key.
+  const showForm = isAdmin && (editing || !own || unreadable);
 
-  const connect = async () => {
-    if (!key.trim()) return setError("Paste your Cruva API key first.");
-    setBusy(true);
-    setError("");
-    try {
-      const r = await connectCrm("cruva", key.trim());
-      const list = r.shops || [];
-      const shopId = list.some((x) => x.id === ws.shopId) ? ws.shopId : list[0]?.id || "";
-      await saveWs({ crm: { id: "cruva", ok: true }, shopId });
-      setKey("");
-      setEditing(false);
-      toast(`Cruva connected: ${list.length} shop${list.length === 1 ? "" : "s"} found`);
-    } catch (e) {
-      setError(e.message || "Couldn’t connect. Try again.");
-    }
-    setBusy(false);
+  const onConnected = async (r, provider) => {
+    const list = r.shops || [];
+    const shopId = list.some((x) => x.id === ws.shopId) ? ws.shopId : list[0]?.id || "";
+    await saveWs({ crm: { id: provider, ok: true }, shopId });
+    if (shopId) setShop(shopId);
+    setEditing(false);
   };
   const disconnect = async () => {
     setBusy(true);
     try {
       await disconnectCrm();
       setConfirmOff(false);
-      toast("Cruva disconnected. The key was deleted.");
+      toast(`${provName} disconnected. Your data is back to samples until you connect a CRM.`);
     } catch (e) {
       toast(e.message);
     }
@@ -359,46 +350,38 @@ function Crm() {
   return (
     <>
       <section className="card2">
-        <div className="h"><h3>Connected CRM</h3></div>
-        {unreadable ? <div className="hint warn"><Ico name="plug" /><div>The saved Cruva key can’t be read on the server any more (its encryption secret changed). Paste the key again to reconnect.</div></div>
-          : crmLive ? <div className="hint"><Ico name="check" /><div>Live: sales numbers, videos, products and creator contact details come straight from your {crmName} account, refreshed every few minutes.</div></div>
-          : <div className="hint warn"><Ico name="plug" /><div>No live CRM connection yet. Sales numbers, videos, products and creator contact details are <b>sample data</b>. Connect your Cruva API key below to switch this workspace to your real data. Everything from Discord (members, activity, DMs, posts) is already real.</div></div>}
+        <div className="h"><h3>Connected CRM</h3><p>Where your creators, videos, sales and samples come from: Cruva, Euka or Reacher.</p></div>
+        {unreadable ? <div className="hint warn"><Ico name="plug" /><div>The saved {provName} connection can’t be read on the server any more (its encryption secret changed). Connect it again below.</div></div>
+          : crmLive ? <div className="hint"><Ico name="check" /><div>Live: sales numbers, videos, products and creator details come straight from your {crmName} account, refreshed every few minutes.</div></div>
+          : <div className="hint warn"><Ico name="plug" /><div>No CRM connected yet. Sales numbers, videos, products and creator contact details are <b>sample data</b>. Pick your CRM below and connect it to switch this workspace to your real data. Everything from Discord (members, activity, DMs, posts) is already real.</div></div>}
         <div className="dl">
-          <div><span className="k">Provider</span><span className="v">{crmName}</span><span className={crmLive ? "pill good" : "pill line"}>{crmLive ? "Live" : "Sample data"}</span></div>
-          {own && <div><span className="k">API key</span><span className="v mono">••••{crmConn.last4}</span><span className="muted" style={{ fontSize: "var(--text-micro)" }}>Connected {ago(crmConn.connectedAt)}</span></div>}
-          {crmLive && !crmConn && <div><span className="k">API key</span><span className="v">The server’s own Cruva connection</span><span /></div>}
+          <div><span className="k">Provider</span><span className="v">{crmLive ? crmName : "Sample data"}</span><span className={crmLive ? "pill good" : "pill line"}>{crmLive ? "Live" : "Sample data"}</span></div>
+          {own && <div><span className="k">Connection</span><span className="v">{crmConn.provider === "euka" ? "Euka sign-in" : <span className="mono">API key ••••{crmConn.last4}</span>}</span><span className="muted" style={{ fontSize: "var(--text-micro)" }}>Connected {ago(crmConn.connectedAt)}</span></div>}
+          {crmLive && !crmConn && <div><span className="k">Connection</span><span className="v">The server’s own Cruva connection</span><span /></div>}
           <div><span className="k">Shop</span><span className="v">{shops.length > 1 ? <select className="input" style={{ height: 34 }} value={shop?.id || ""} disabled={!isAdmin} onChange={(e) => setShop(e.target.value)}>{shops.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.region.toUpperCase()}</option>)}</select> : shop?.name || "—"}</span><span /></div>
           <div><span className="k">Access</span><span className="v">Read-only</span><button className="btn sm ghost" type="button" onClick={() => { refresh(); toast("Reloaded CRM data"); }}>Reload</button></div>
         </div>
         {showForm && (
           <div style={{ display: "grid", gap: 8 }}>
-            <label className="field" htmlFor="set-crm-key">{own || crmLive ? "New Cruva API key" : "Cruva API key"}<small>{CRMS.find((x) => x.id === "cruva").how} It’s checked with Cruva, stored encrypted, and never shown again.</small></label>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <input className="input" id="set-crm-key" type="password" autoComplete="off" spellCheck={false} style={{ flex: "1 1 240px" }} value={key} disabled={busy}
-                placeholder="cruva_live_••••••••••••••••" aria-invalid={error ? "true" : undefined}
-                onChange={(e) => { setKey(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") connect(); }} />
-              <button className="btn primary" type="button" disabled={busy} onClick={connect}><Ico name="plug" />{busy ? "Checking…" : own ? "Replace key" : "Connect"}</button>
-              {editing && <button className="btn ghost" type="button" disabled={busy} onClick={() => { setEditing(false); setKey(""); setError(""); }}>Cancel</button>}
-            </div>
-            {error && <p className="err" role="alert">{error}</p>}
+            <div className="field" style={{ margin: 0 }}>{own ? "Switch CRM or replace the key" : "Connect your CRM"}</div>
+            <CrmConnect onConnected={onConnected} />
+            {editing && <div><button className="btn sm ghost" type="button" onClick={() => setEditing(false)}>Cancel</button></div>}
           </div>
         )}
         {isAdmin && !showForm && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn sm" type="button" onClick={() => setEditing(true)}><Ico name="plug" />{own ? "Replace key" : "Use my own Cruva key"}</button>
-            {own && <button className="btn sm ghost" type="button" onClick={() => setConfirmOff(true)}>Disconnect</button>}
+            <button className="btn sm" type="button" onClick={() => setEditing(true)}><Ico name="plug" />Switch CRM or replace key</button>
+            <button className="btn sm ghost" type="button" onClick={() => setConfirmOff(true)}>Disconnect</button>
           </div>
         )}
-        <div className="sec-t" style={{ margin: 0 }}>Other sources</div>
-        <div className="crms" style={{ margin: 0 }}>{CRMS.filter((c) => c.id !== "cruva" && c.id !== "euka").map((x) => <div key={x.id} className="crm" style={{ cursor: "default" }}><span className="mk">{x.mono}</span><b>{x.name}</b><span>{x.reads}. Coming soon.</span></div>)}</div>
       </section>
       <EukaCard />
       {confirmOff && (
-        <Dialog title="Disconnect Cruva?" onClose={() => setConfirmOff(false)} actions={<>
+        <Dialog title={`Disconnect ${provName}?`} onClose={() => setConfirmOff(false)} actions={<>
           <button className="btn ghost" type="button" onClick={() => setConfirmOff(false)}>Cancel</button>
           <button className="btn primary" type="button" disabled={busy} onClick={disconnect}>Disconnect</button>
         </>}>
-          <p className="muted">The saved key is deleted from Kreo. Analytics, the leaderboard, creator wins and winning angles go back to sample data until you connect a key again. Nothing changes in Cruva.</p>
+          <p className="muted">{crmConn?.provider === "euka" ? "Kreo stops reading your data from Euka. TikTok DMs through Euka keep working." : "The saved key is deleted from Kreo."} Analytics, the leaderboard, creator wins and winning angles go back to sample data until you connect a CRM again. Nothing changes in {provName}.</p>
         </Dialog>
       )}
       <section className="card2">

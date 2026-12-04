@@ -18,7 +18,8 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql, store } from "./store.js";
-import { seal, unseal } from "./crmKeys.js";
+import { crmKeys, seal, unseal } from "./crmKeys.js";
+import * as audit from "./audit.js";
 
 const MCP = () => process.env.EUKA_MCP_URL || "https://app.euka.ai/api/mcp";
 const PLATFORM = "_platform";
@@ -47,6 +48,13 @@ const saveTokens = (ns, t) => q.put.run(ns, seal(JSON.stringify(t)), now());
 const info = (ns) => store.get(ns, "integrations/euka") || null;
 const setInfo = (ns, patch) => store.set(ns, "integrations/euka", { ...(info(ns) || {}), ...patch });
 export const eukaConnected = (ns) => Boolean(tokens(ns) && info(ns)?.brandId && !info(ns)?.expired);
+/** The Euka brand a workspace reads and sends from, with its stores: { brandId, brandName, stores, store } or null. */
+export const eukaBrand = (ns) => {
+  const i = info(ns);
+  if (!i?.brandId) return null;
+  const b = (i.brands || []).find((x) => x.brandId === i.brandId);
+  return { brandId: i.brandId, brandName: i.brandName, stores: b?.stores || (i.store ? [i.store] : []), store: i.store || null };
+};
 
 /* ---------------------------------------------------------------- OAuth */
 let meta = null; // { at, value: { authorization_endpoint, token_endpoint, registration_endpoint, resource } }
@@ -100,7 +108,7 @@ async function connect(ns, user, body) {
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(24));
   for (const [k, v] of pending) if (Date.now() - v.at > 15 * 60_000) pending.delete(k);
-  pending.set(state, { ns, verifier, redirectUri, origin, by: user.name, clientId: client.clientId, clientSecret: client.clientSecret, at: Date.now() });
+  pending.set(state, { ns, forData: body?.forData === true, verifier, redirectUri, origin, by: user.name, clientId: client.clientId, clientSecret: client.clientSecret, at: Date.now() });
   const u = new URL(m.authorization_endpoint);
   Object.entries({
     response_type: "code", client_id: client.clientId, redirect_uri: redirectUri, state,
@@ -135,6 +143,13 @@ export async function eukaCallback(url) {
     const brands = await listBrands(st.ns);
     const pick = brands.find((b) => b.stores?.length) || brands[0];
     setInfo(st.ns, { brands, brandId: pick?.brandId || null, brandName: pick?.brandName || null, store: pick?.stores?.[0] || null, connectedAt: now(), by: st.by, expired: false, error: brands.length ? null : "This Euka account has no brands." });
+    // Connected from CRM & data with Euka picked: Euka becomes where the workspace's shop data comes from.
+    if (st.forData && pick) {
+      const had = crmKeys.info(st.ns)?.provider;
+      crmKeys.save(st.ns, "euka", "oauth:" + pick.brandId, pick.stores?.length || 1);
+      const from = { cruva: "Cruva", reacher: "Reacher" }[had];
+      audit.log(st.ns, { type: "user", name: st.by }, { category: "security", action: had ? "crm.key_change" : "crm.connect", label: `Euka (${pick.brandName})`, summary: `${from ? `Switched the CRM from ${from} to` : "Connected"} Euka (${pick.brandName}) as the data source` });
+    }
     return back(st.origin, brands.length ? "connected" : "nobrand");
   } catch (e) {
     console.error("[euka] callback", e.message);
@@ -292,6 +307,7 @@ export async function eukaRoute({ p, m, user, readJson }) {
     needAdmin();
     q.del.run(ns);
     store.remove(ns, "integrations/euka");
+    if (crmKeys.info(ns)?.provider === "euka") crmKeys.remove(ns); // its data came from this sign-in
     return { connection: null, connected: false };
   }
   throw fail(404, "Not found.", "not_found");

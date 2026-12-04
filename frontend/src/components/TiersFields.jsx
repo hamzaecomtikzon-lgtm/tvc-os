@@ -35,7 +35,7 @@ export function TiersFields({ s, set }) {
   return (
     <>
       {canRoles === false && <div className="hint warn"><Ico name="shield" /><div><b>The bot can’t manage roles yet.</b> In Discord, open Server Settings → Roles, give the bot’s role <b>Manage Roles</b>, and keep it above the tier roles. Kreo creates the tier roles the first time changes are approved.</div></div>}
-      {!crmLive && <div className="hint warn"><Ico name="plug" /><div>Tiers use each creator’s GMV from your CRM. Right now that’s <b>sample data</b>, so real creators won’t match. Connect Cruva in Settings → CRM first.</div></div>}
+      {!crmLive && <div className="hint warn"><Ico name="plug" /><div>Tiers use each creator’s GMV from your CRM. Right now that’s <b>sample data</b>, so real creators won’t match. Connect your CRM (Cruva, Euka or Reacher) in Settings → CRM & data first.</div></div>}
 
       <div className="field">Tiers<small>A creator gets the highest tier whose GMV they’ve reached. Each tier becomes a Discord role.</small></div>
       <div style={{ display: "grid", gap: 8 }}>

@@ -262,3 +262,16 @@ button.k-cat { cursor: pointer; }
 .ob-k .ob-err { display: block; margin-top: 6px; }
 @media (max-width: 560px) { .ob-activate > .btn { width: 100%; justify-content: center; } }
 @media (max-width: 560px) { .ob-k .k-wt { flex-wrap: wrap; } .ob-k .k-wt > .k-btn { margin-left: 0 !important; } }
+
+/* One row to connect a CRM: provider dropdown, key box (or Euka sign-in note), Connect. */
+.crm-connect { display: grid; gap: 8px; }
+.crm-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+.crm-row > .input:not(.crm-sel), .k-keyrow > .k-input:not(.crm-sel) { flex: 1 1 240px; min-width: 0; }
+.crm-sel { flex: 0 0 140px; width: 140px; cursor: pointer; }
+.crm-euka { display: flex; align-items: center; color: var(--color-text-muted); background: var(--color-surface-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crm-euka b { color: var(--color-heading); font-weight: 600; margin-left: 4px; }
+.crm-note { margin: 0; font-size: var(--text-micro); }
+@media (max-width: 560px) { .crm-sel { flex: 1 1 100%; width: 100%; } .crm-row > .btn, .k-keyrow > .k-btn { flex: 1 1 100%; justify-content: center; } }
+.site .k-keyrow .crm-sel { flex: 0 0 140px; font-family: inherit; }
+.site .k-keyrow .crm-euka { font-family: inherit; }
+@media (max-width: 560px) { .site .k-keyrow .crm-sel { flex: 1 1 100%; } }

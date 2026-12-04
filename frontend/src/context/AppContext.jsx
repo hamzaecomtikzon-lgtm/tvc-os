@@ -208,10 +208,10 @@ export function AppProvider({ children }) {
     range, setRange, refreshKey, refresh, money,
     ...derived, canPost, chName,
     botName: derived.cfg.botName || DEFAULT_BOT, botAvatar: ws.bot?.avatar || "",
-    crmLive: conn.crm === "cruva",
+    crmLive: !!conn.crm && conn.crm !== "sample", // "cruva", "euka" or "reacher" when a CRM is connected
     crmConn: conn.crmConnection || null, // the workspace's own key: { provider, last4, shops, connectedAt, readable } or null
     connectCrm, disconnectCrm, reloadCrm,
-    crmName: conn.crm === "cruva" ? "Cruva" : { cruva: "Cruva", euka: "Euka", reacher: "Reacher" }[ws.crm?.id] || "your CRM",
+    crmName: { cruva: "Cruva", euka: "Euka", reacher: "Reacher" }[conn.crm] || { cruva: "Cruva", euka: "Euka", reacher: "Reacher" }[ws.crm?.id] || "your CRM",
     view, setView, go, creator, openCreator: setCreator,
     toast, toastMsg, putDoc, request, requestWait, saveWs, saveAutos, saveCfg, saveScoring, saveOb, saveCustom, resetWorkspace,
   };

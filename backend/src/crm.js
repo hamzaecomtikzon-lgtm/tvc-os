@@ -11,11 +11,13 @@ import { createHash } from "node:crypto";
 import { store } from "./store.js";
 import { crmKeys } from "./crmKeys.js";
 import { levelOf, normalizeLevel } from "./levels.js";
+import { makeEuka, makeReacher } from "./crmMore.js";
+import { eukaBrand, eukaConnected } from "./euka.js";
 
 const shopOrThrow = (id) => {
   if (!SHOPS.some((s) => s.id === id)) throw Object.assign(new Error("Unknown shop"), { status: 404, code: "tool_error" });
 };
-const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
+export const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 /** Every field a creator row from listCreators carries (live or sample). level is TikTok's L0–L7 (L1–L9 in UK/EU), null when unknown. */
 export const EMPTY_CREATOR = {
   handle: "", name: "", email: "", phone: null, whatsapp: null, avatar: null,
@@ -23,7 +25,7 @@ export const EMPTY_CREATOR = {
   gmv: 0, sales: 0, units: 0, commission: 0, videos: 0, lives: 0, views: 0, likes: 0, comments: 0,
 };
 
-const rangeOrThrow = (from, to) => {
+export const rangeOrThrow = (from, to) => {
   if (!isDate(from) || !isDate(to) || from > to || daysBetween(from, to) > 400) throw Object.assign(new Error("Bad date range"), { status: 400, code: "tool_error" });
 };
 
@@ -215,6 +217,9 @@ export function productLabel(title, sku) {
   if (head.length <= 60) return head;
   return head.slice(0, 60).replace(/\s+\S*$/, "");
 }
+
+/** Discord membership isn't CRM data: every live CRM (Cruva, Reacher, Euka) keeps the sample list for now. */
+export const sampleDiscordMembers = (input = {}) => sample.listDiscordMembers({ ...input, shop_id: SHOPS[0].id });
 
 /* ---------------------------------------------------------------- Cruva (live) */
 
@@ -465,7 +470,7 @@ function makeLive(apiKey) {
     },
 
     // Discord membership isn't CRM data; it stays on the sample until it's built from the bot's own member list.
-    listDiscordMembers: (input) => sample.listDiscordMembers({ ...input, shop_id: SHOPS[0].id }),
+    listDiscordMembers: sampleDiscordMembers,
   };
   return live;
 }
@@ -500,12 +505,38 @@ export const forgetCruvaKey = (key) => key && clients.delete(keyId(key));
 
 /** The CRM tools for a workspace. Every tool resolves its data (a Promise either way). */
 export const crmFor = (ns) => {
+  const src = crmSource(ns);
+  if (src === "reacher") return otherTools("reacher:" + keyId(crmKeys.key(ns, "reacher")), () => makeReacher(crmKeys.key(ns, "reacher")));
+  if (src === "euka") return otherTools("euka:" + ns, () => makeEuka(ns, () => eukaBrand(ns)));
   const key = cruvaKeyFor(ns);
   return key ? liveTools(key) : SAMPLE;
 };
 
-/** Where a workspace's data comes from, for labels: "cruva" or "sample". */
-export const crmSource = (ns) => (cruvaKeyFor(ns) ? "cruva" : "sample");
+/** Reacher and Euka clients (crmMore.js), one per key or workspace, kept like the Cruva ones. */
+const others = new Map();
+function otherTools(id, make) {
+  if (!others.has(id)) {
+    if (others.size > 200) others.delete(others.keys().next().value);
+    others.set(id, wrap(make()));
+  }
+  return others.get(id);
+}
+/** Drop a workspace's Reacher or Euka client (after its key is replaced or it's disconnected). */
+export function forgetOtherCrm(ns, key) {
+  if (key) others.delete("reacher:" + keyId(key));
+  others.delete("euka:" + ns);
+}
+
+/**
+ * Where a workspace's data comes from: "cruva", "reacher", "euka" or "sample".
+ * Reacher needs its saved key; Euka needs the workspace's Euka sign-in to still work.
+ */
+export const crmSource = (ns) => {
+  const p = crmKeys.info(ns)?.provider;
+  if (p === "reacher" && crmKeys.key(ns, "reacher")) return "reacher";
+  if (p === "euka" && eukaConnected(ns)) return "euka";
+  return cruvaKeyFor(ns) ? "cruva" : "sample";
+};
 
 /**
  * Check a Cruva key before it's saved: reads its shops with no caching.

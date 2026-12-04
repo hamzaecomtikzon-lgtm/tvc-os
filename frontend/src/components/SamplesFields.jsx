@@ -24,7 +24,7 @@ export function SamplesFields({ s, set }) {
 
   return (
     <>
-      {!crmLive && <div className="hint warn"><Ico name="plug" /><div>Which samples are waiting on a video comes from your CRM. Right now that’s <b>sample data</b>, so no real creator will match. Connect Cruva in Settings → CRM first.</div></div>}
+      {!crmLive && <div className="hint warn"><Ico name="plug" /><div>Which samples are waiting on a video comes from your CRM. Right now that’s <b>sample data</b>, so no real creator will match. Connect your CRM (Cruva, Euka or Reacher) in Settings → CRM & data first.</div></div>}
 
       <label className="field">First nudge<div style={{ display: "flex", gap: 8, alignItems: "center" }}><input className="input" type="number" min="1" max="30" style={{ width: 90 }} value={s.after ?? 5} onChange={(e) => change({ after: num(e.target.value, 5, 1, 30) })} /><span className="muted">days after the sample is delivered</span></div></label>
       <label className="field">Message<textarea className="input" value={s.text || ""} onChange={(e) => change({ text: e.target.value })} /><small>{"{first_name}"}, {"{product}"}, {"{days}"} (since delivery) and {"{due_date}"} are filled in for each creator.</small></label>

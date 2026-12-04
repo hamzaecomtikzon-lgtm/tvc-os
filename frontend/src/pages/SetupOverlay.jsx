@@ -5,10 +5,11 @@ import { db } from "../services/db.js";
 import { APP_HOME, BRAND } from "../lib/brand.js";
 import { AUTOS } from "../lib/constants.js";
 import { fmtTime } from "../lib/format.js";
-import { CRMS, CRM_CHECKS, SLOTS, STEPS, autoMatch, baseName, readAvatar } from "../lib/setup.js";
+import { CRMS, SLOTS, STEPS, autoMatch, baseName, readAvatar } from "../lib/setup.js";
 import { Icon } from "../components/site.jsx";
 import CommunityBuilder from "../components/CommunityBuilder.jsx";
 import { KreoSetupRow } from "../components/KreoConnect.jsx";
+import CrmConnect from "../components/CrmConnect.jsx";
 import StepBrand from "../components/SetupBrand.jsx";
 import { ActivateBot, ActiveBotNote, useOwnBot } from "../components/OwnBot.jsx";
 
@@ -432,65 +433,29 @@ function StepChannels({ ctx }) {
 
 /* ---------- Step 3: CRM and launch ---------- */
 function StepCrm({ ctx }) {
-  const { ws, guild, channels, shops, bot, botName, map, crm, user, saveWs, setShop, toast, goStep, commitChannels, connectCrm, crmConn } = ctx;
+  const { ws, guild, channels, shops, bot, botName, map, crm, user, saveWs, setShop, toast, goStep, commitChannels, crmConn } = ctx;
   const app = ctx; // crmLive / crmName
   const c = CRMS.find((x) => x.id === crm.id);
-  const [key, setKey] = useState("");
-  const [show, setShow] = useState(false);
-  const [hint, setHint] = useState("");
-  const [error, setError] = useState("");
-  const [checking, setChecking] = useState(-1); // index of the running check
   const [launching, setLaunching] = useState(false);
-  const input = useRef(null);
-  const timers = useRef([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const canConnect = c?.id === "cruva"; // the only CRM with live sync so far
-  const ownKey = crmConn?.provider === c?.id && crmConn?.readable;
+  const ownKey = crmConn?.provider === c?.id && crmConn?.readable && crmConn.provider !== "euka";
 
-  const pick = (id) => {
-    setKey("");
-    setHint("");
-    setError("");
-    saveWs({ crm: { id, ok: false } });
-    setTimeout(() => input.current?.focus(), 0);
+  /* CrmConnect checked and saved the connection: remember the CRM and pick its first shop. */
+  const onConnected = async (r, provider) => {
+    const list = r.shops || [];
+    const shopId = list.some((x) => x.id === ws.shopId) ? ws.shopId : list[0]?.id || "";
+    if (shopId) setShop(shopId);
+    await saveWs({ crm: { id: provider, ok: true }, shopId });
   };
-
-  /* Send the key to the server, which checks it with the CRM and stores it encrypted. The checklist animates while that runs. */
-  const connect = async () => {
-    if (!key.trim()) {
-      setHint("Paste your API key first");
-      return input.current?.focus();
-    }
-    setError("");
-    timers.current.forEach(clearTimeout);
-    const tick = (i) => {
-      setChecking(i);
-      if (i < CRM_CHECKS.length - 1) timers.current.push(setTimeout(() => tick(i + 1), 700));
-    };
-    tick(0);
-    try {
-      const r = await connectCrm(c.id, key.trim());
-      timers.current.forEach(clearTimeout);
-      setChecking(CRM_CHECKS.length);
-      const list = r.shops || [];
-      const shopId = list.some((x) => x.id === ws.shopId) ? ws.shopId : list[0]?.id || "";
-      if (shopId) setShop(shopId);
-      await saveWs({ crm: { id: c.id, ok: true }, shopId });
-      setKey("");
-      toast(`${c.name} connected: ${list.length} shop${list.length === 1 ? "" : "s"} found`);
-    } catch (e) {
-      timers.current.forEach(clearTimeout);
-      setError(e.message || "Couldn’t connect. Try again.");
-      setTimeout(() => input.current?.focus(), 0);
-    }
-    setChecking(-1);
-  };
+  // Back from Euka’s sign-in with Euka as the data source: this step is done.
+  useEffect(() => {
+    if (!crm.ok && crmConn?.provider === "euka" && app.crmLive) saveWs({ crm: { id: "euka", ok: true }, shopId: ws.shopId || shops[0]?.id || "" });
+  }, [crm.ok, crmConn?.provider, app.crmLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* Continue without a key of our own: sample data (Euka, Reacher), or the server's own Cruva connection. */
   const skip = async () => {
     const shopId = ws.shopId || shops[0]?.id || "";
     if (shopId) setShop(shopId);
-    await saveWs({ crm: { id: c.id, ok: true }, shopId });
+    await saveWs({ crm: { id: crm.id || "cruva", ok: true }, shopId });
   };
 
   const change = () => saveWs({ crm: { id: crm.id, ok: false } });
@@ -510,47 +475,16 @@ function StepCrm({ ctx }) {
     <>
       <div className="k-eyebrow">Step 4 of 4</div>
       <h3>Connect your CRM</h3>
-      <p className="k-intro">{BRAND} reads your creators, videos and sales from the CRM you already use. Pick yours and paste an API key.</p>
+      <p className="k-intro">{BRAND} reads your creators, videos and sales from the CRM you already use. Pick yours and connect it: an API key for Cruva or Reacher, or sign in with Euka.</p>
 
       {!crm.ok && (
-        <div className="k-crms">
-          {CRMS.map((x) => (
-            <button type="button" key={x.id} className={"k-crm" + (crm.id === x.id ? " on" : "")} aria-pressed={crm.id === x.id} onClick={() => pick(x.id)} disabled={checking >= 0}>
-              <span className="k-mk">{x.mono}</span><b>{x.name}</b><span>{x.reads}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {c && !crm.ok && canConnect && (
         <div className="k-keybox">
-          <label className="k-field" htmlFor="crm-key">{c.name} API key<small>{c.how}</small></label>
-          <div className="k-keyrow">
-            <input
-              className="k-input" id="crm-key" ref={input} type={show ? "text" : "password"} value={key} autoComplete="off" spellCheck={false}
-              placeholder={hint || `${c.id}_live_••••••••••••••••`} disabled={checking >= 0} aria-invalid={error ? "true" : undefined} aria-describedby={error ? "crm-key-err" : undefined}
-              onChange={(e) => { setKey(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") connect(); }}
-            />
-            <button className="k-btn" type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide key" : "Show key"} aria-pressed={show}><Icon name={show ? "eyeOff" : "eye"} /></button>
-            <button className="k-btn primary" type="button" onClick={connect} disabled={checking >= 0}><Icon name="plug" />{checking >= 0 ? "Checking…" : "Connect"}</button>
+          <CrmConnect ui="setup" initial={crm.id || "cruva"} onConnected={onConnected} />
+          <div className="k-rowbtns" style={{ marginTop: 4 }}>
+            {app.crmLive && !crmConn
+              ? <span className="k-micro">This workspace already reads live {app.crmName} data through the server’s own connection. <button className="k-btn sm ghost" type="button" onClick={skip}>Continue without a key</button></span>
+              : <span className="k-micro">No CRM yet? <button className="k-btn sm ghost" type="button" onClick={skip}>Continue with sample data</button> and connect one later in Settings → CRM &amp; data.</span>}
           </div>
-          {error && <p className="k-err" id="crm-key-err" role="alert">{error}</p>}
-          <p className="k-micro">{BRAND} only reads data. It never changes anything in {c.name}. Your key is checked with {c.name}, stored encrypted, and never shown again.</p>
-          {app.crmLive && !crmConn && <p className="k-micro">This workspace already reads live {app.crmName} data through the server’s own connection. <button className="k-btn sm ghost" type="button" onClick={skip}>Continue without a key</button></p>}
-          {checking >= 0 && (
-            <div className="k-checks">
-              {CRM_CHECKS.map((label, i) => (
-                <div key={label}><span className={"k-s" + (i < checking ? " ok" : i === checking ? " spin" : "")}>{i < checking && <Icon name="check" size={12} />}</span>{label}</div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {c && !crm.ok && !canConnect && (
-        <div className="k-keybox">
-          <p className="k-micro">Live {c.name} sync is coming soon. You can launch now with sample creators and sales, then connect {c.name} in Settings → CRM once it’s available, or connect Cruva instead.</p>
-          <div><button className="k-btn" type="button" onClick={skip}><Icon name="check" />Continue with sample data</button></div>
         </div>
       )}
 
@@ -558,7 +492,7 @@ function StepCrm({ ctx }) {
         <>
           <div className="k-connected">
             <Icon name="check" />
-            <div><b>{app.crmLive ? `${c.name} connected.` : `${c.name} selected.`}</b> {app.crmLive ? `Live data from ${app.crmName}${ownKey ? ` · key ending ${crmConn.last4} · ${crmConn.shops} shop${crmConn.shops === 1 ? "" : "s"}` : ""}.` : `Until live sync is connected, ${BRAND} shows sample creators and sales.`}</div>
+            <div><b>{app.crmLive ? `${c.name} connected.` : `${c.name} selected.`}</b> {app.crmLive ? `Live data from ${app.crmName}${ownKey ? ` · key ending ${crmConn.last4} · ${crmConn.shops} shop${crmConn.shops === 1 ? "" : "s"}` : ""}.` : `Until you connect your CRM, ${BRAND} shows sample creators and sales.`}</div>
             <button className="k-btn sm" type="button" style={{ marginLeft: "auto" }} onClick={change}>Change</button>
           </div>
           {!app.crmLive && <><div className="k-found">

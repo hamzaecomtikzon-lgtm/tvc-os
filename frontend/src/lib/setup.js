@@ -26,10 +26,9 @@ export const MOD_CATEGORY = "🔒 MODERATORS";
 
 export const CRMS = [
   { id: "cruva", name: "Cruva", mono: "C", reads: "Creators, videos, orders, samples, Discord links", how: "Create an API key in your Cruva account settings and paste it here." },
-  { id: "euka", name: "Euka", mono: "E", reads: "Creators, videos, programs, samples", how: "Create an API key in your Euka workspace settings and paste it here." },
-  { id: "reacher", name: "Reacher", mono: "R", reads: "Creators, outreach, samples, orders", how: "Create an API key in your Reacher account settings and paste it here." },
+  { id: "euka", name: "Euka", mono: "E", reads: "Creators, videos, programs, samples", how: "No API key: you sign in with Euka on Euka’s own page." },
+  { id: "reacher", name: "Reacher", mono: "R", reads: "Creators, outreach, samples, orders", how: "Create an API key in Reacher → Settings → API (it starts with rk_live_) and paste it here." },
 ];
-export const CRM_CHECKS = ["Checking your key", "Finding your TikTok Shop", "Reading creators, emails and phone numbers", "Reading videos and sales"];
 
 /** Channel name without its emoji prefix: "🏆・share-wins" → "share-wins". */
 export const baseName = (n) => String(n).replace(/^.*・/, "").replace(/^[^a-z0-9]+/i, "").toLowerCase();

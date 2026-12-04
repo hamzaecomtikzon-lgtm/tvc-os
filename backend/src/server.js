@@ -22,7 +22,8 @@ import { auth } from "./auth.js";
 import { store } from "./store.js";
 import { discord, inWorkspace, setWorkspace, sharedDiscord } from "./discord.js";
 import { botGateway, botRoute, hasOwnBot, startBrandBots } from "./brandBots.js";
-import { crmFor, crmSource, cruvaKeyFor, forgetCruvaKey, verifyCruvaKey } from "./crm.js";
+import { crmFor, crmSource, cruvaKeyFor, forgetCruvaKey, forgetOtherCrm, verifyCruvaKey } from "./crm.js";
+import { verifyReacherKey } from "./crmMore.js";
 import { crmKeys } from "./crmKeys.js";
 import { cfgOf, claimedByOther, startJob, startScheduler } from "./jobs.js";
 import { gateway } from "./gateway.js";
@@ -34,7 +35,10 @@ import { isPlatformAdmin, kreoConnection, kreoRoute, onKreoEvent, startKreo } fr
 import { creatorsRoute, joinRoute, startCreatorRefresh } from "./creators.js";
 import { searchRoute } from "./search.js";
 import { isSourcePath, sourcesRoute, startEukaSync } from "./sources.js";
-import { eukaCallback, eukaRoute } from "./euka.js";
+import { eukaBrand, eukaCallback, eukaConnected, eukaRoute } from "./euka.js";
+
+/** Display names for the CRMs a workspace can read its data from. */
+const CRM_NAMES = { cruva: "Cruva", reacher: "Reacher", euka: "Euka" };
 
 /** Record a sign-in or sign-up in the workspace's audit log, then hand the user back. `action` is auth.signin, auth.signup or auth.join. */
 function signedIn(user, action, label, how) {
@@ -213,23 +217,40 @@ async function route(req, res) {
   if (p === "/api/crm-connection" && m === "GET") return send(res, 200, { connection: crmKeys.info(ns), source: crmSource(ns) });
   if (p === "/api/crm-connection" && m === "PUT") {
     needAdmin();
+    // One CRM at a time: Cruva or Reacher by API key, or Euka through the workspace's Euka sign-in.
     const { provider, apiKey } = await readJson(req);
-    if (provider !== "cruva") throw fail(400, "Only Cruva can be connected for now. Euka and Reacher are coming.", "provider_unavailable");
-    const key = typeof apiKey === "string" ? apiKey.trim() : "";
-    if (key.length < 16 || key.length > 512 || /\s/.test(key)) throw fail(400, "That doesn’t look like a Cruva API key. Copy the whole key from Cruva → Settings → API.", "bad_key", "apiKey");
-    const shops = await verifyCruvaKey(key);
+    if (!CRM_NAMES[provider]) throw fail(400, "Pick Cruva, Euka or Reacher.", "provider_unavailable");
     const had = crmKeys.info(ns);
-    forgetCruvaKey(cruvaKeyFor(ns));
-    crmKeys.save(ns, "cruva", key, shops.length);
-    record({ category: "security", action: had ? "crm.key_change" : "crm.connect", label: `Cruva (key …${key.slice(-4)})`, summary: `${had ? "Replaced" : "Connected"} the Cruva API key (ending ${key.slice(-4)}, ${shops.length} shop${shops.length === 1 ? "" : "s"})` });
+    const forget = () => { forgetCruvaKey(cruvaKeyFor(ns)); forgetOtherCrm(ns, crmKeys.key(ns, "reacher")); };
+    let label;
+    if (provider === "euka") {
+      // Euka has no API key: its sign-in (Connect with Euka) is the connection. Already signed in → use it for data now.
+      if (!eukaConnected(ns)) throw fail(400, "Sign in with Euka first: press Connect with Euka.", "euka_off");
+      const b = eukaBrand(ns);
+      forget();
+      crmKeys.save(ns, "euka", "oauth:" + b.brandId, b.stores?.length || 1);
+      label = `Euka (${b.brandName || "brand"})`;
+    } else {
+      const key = typeof apiKey === "string" ? apiKey.trim() : "";
+      if (key.length < 16 || key.length > 512 || /\s/.test(key)) throw fail(400, `That doesn’t look like a ${CRM_NAMES[provider]} API key. Copy the whole key from ${CRM_NAMES[provider]} → Settings → API.`, "bad_key", "apiKey");
+      const shops = provider === "reacher" ? await verifyReacherKey(key) : await verifyCruvaKey(key);
+      forget();
+      crmKeys.save(ns, provider, key, shops.length);
+      label = `${CRM_NAMES[provider]} (key …${key.slice(-4)})`;
+    }
+    const n = crmKeys.info(ns).shops;
+    const verb = had && had.provider !== provider ? `Switched the CRM from ${CRM_NAMES[had.provider] || had.provider} to` : had ? "Replaced the connection to" : "Connected";
+    record({ category: "security", action: had ? "crm.key_change" : "crm.connect", label, summary: `${verb} ${label}, ${n} shop${n === 1 ? "" : "s"}` });
     return send(res, 200, { connection: crmKeys.info(ns), source: crmSource(ns), shops: await crmFor(ns).listShops() });
   }
   if (p === "/api/crm-connection" && m === "DELETE") {
     needAdmin();
     const had = crmKeys.info(ns);
     forgetCruvaKey(crmKeys.key(ns, "cruva"));
+    forgetOtherCrm(ns, crmKeys.key(ns, "reacher"));
     crmKeys.remove(ns);
-    if (had) record({ category: "security", action: "crm.disconnect", label: `Cruva (key …${had.last4})`, summary: `Disconnected Cruva (key ending ${had.last4}). Cards and automations fall back to sample data.` });
+    const name = CRM_NAMES[had?.provider] || "the CRM";
+    if (had) record({ category: "security", action: "crm.disconnect", label: had.provider === "euka" ? "Euka" : `${name} (key …${had.last4})`, summary: `Disconnected ${name} as the data source. Cards and automations fall back to sample data.${had.provider === "euka" ? " TikTok DMs through Euka keep working." : ""}` });
     return send(res, 200, { connection: null, source: crmSource(ns) });
   }
 
@@ -320,6 +341,7 @@ async function route(req, res) {
   if (p === "/api/docs" && m === "DELETE") {
     needAdmin();
     forgetCruvaKey(crmKeys.key(ns, "cruva"));
+    forgetOtherCrm(ns, crmKeys.key(ns, "reacher"));
     crmKeys.remove(ns); // deleting the workspace also deletes its saved CRM key
     store.clear(ns);
     // The audit log is kept on purpose: a reset is exactly the kind of thing it's for.
