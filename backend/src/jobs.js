@@ -6,7 +6,7 @@
  */
 import { store } from "./store.js";
 import { discord, inWorkspace } from "./discord.js";
-import { applyOwnProfile, hasOwnBot } from "./brandBots.js";
+import { applyOwnProfile, hasOwnBot, ownBotOrThrow } from "./brandBots.js";
 import { AUTO_NAMES, BUILD } from "./drafts.js";
 import { crmFor, crmSource, shopFor } from "./crm.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
@@ -448,23 +448,8 @@ const HANDLERS = {
     };
   },
 
-  /** Reply to a creator's DM as the bot. */
-  async dm(ns, { userId, text }) {
-    const g = ownGuild(ns);
-    text = String(text || "").trim().slice(0, 1900);
-    const t = /^\d+$/.test(userId || "") && store.get(ns, "dms/" + userId);
-    if (!t || t.guild !== g.guildId) throw fail("Unknown conversation.", 404);
-    if (!text) throw fail("Write a message first.");
-    try {
-      const sent = await discord.dm(userId, text);
-      store.set(ns, "dms/" + userId, {
-        ...t, channelId: sent.channelId, msgs: [...t.msgs, { from: "bot", text, at: now(), by: "team" }],
-        status: t.status === "needs" || t.status === "closed" ? "done" : t.status, unread: false, error: null, updatedAt: now(),
-      });
-    } catch (e) {
-      throw fail(e.code === 50007 ? "This member doesn’t accept DMs from the bot." : e.message, 409, "dm_failed");
-    }
-  },
+  /** Reply to a creator's DM: always from the workspace's own bot, never the shared one. */
+  dm: (ns, payload) => replyDm(ns, payload, ownBotOrThrow(ns)),
 
   /** Link (or unlink) a member's TikTok handle by hand: fixes a wrong answer, or links someone who skipped it. */
   async dm_link(ns, { userId, tiktok }) {
@@ -525,6 +510,24 @@ const HANDLERS = {
  * Start a job. Returns `{ id, done }`; `done` resolves to `{ status, result?, error?, code? }`
  * and never rejects.
  */
+/** Reply on a member's DM thread (dms/<userId>), as `bot`: the workspace's bot by default, or the client the caller passes. */
+export async function replyDm(ns, { userId, text }, bot = discord) {
+  const g = ownGuild(ns);
+  text = String(text || "").trim().slice(0, 1900);
+  const t = /^\d+$/.test(userId || "") && store.get(ns, "dms/" + userId);
+  if (!t || t.guild !== g.guildId) throw fail("Unknown conversation.", 404);
+  if (!text) throw fail("Write a message first.");
+  try {
+    const sent = await bot.dm(userId, text);
+    store.set(ns, "dms/" + userId, {
+      ...t, channelId: sent.channelId, msgs: [...t.msgs, { from: "bot", text, at: now(), by: "team" }],
+      status: t.status === "needs" || t.status === "closed" ? "done" : t.status, unread: false, error: null, updatedAt: now(),
+    });
+  } catch (e) {
+    throw fail(e.code === 50007 ? "This member doesn’t accept DMs from the bot." : e.message, 409, "dm_failed");
+  }
+}
+
 export function startJob(ns, type, payload = {}, actor = audit.SYSTEM) {
   const handler = HANDLERS[type];
   if (!handler) throw fail("Unknown request type.");

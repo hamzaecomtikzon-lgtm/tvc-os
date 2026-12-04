@@ -118,17 +118,18 @@ async function discordSearch(ns, raw, max = 200) {
   };
 }
 
-async function messageMember(ns, user, id, body) {
+/** Message someone in the brand's server from `bot` (the workspace's bot by default). */
+export async function messageMember(ns, user, id, body, bot = discord) {
   const gid = store.get(ns, "workspace/main")?.guildId;
   const m = gid && (store.get(ns, "members/" + gid)?.list || []).find((x) => x.id === id && !x.left && !x.bot);
   if (!m) throw fail(404, "That person isn’t in your Discord server any more.", "not_found");
-  if (!discord.configured()) throw fail(503, "Your Discord bot isn’t set up, so it can’t send messages.", "not_configured");
+  if (!bot.configured()) throw fail(503, "Your Discord bot isn’t set up, so it can’t send messages.", "not_configured");
   const text = guardOutreach(ns, id, m.name, body?.text);
   const k = kreoOf(id);
   const c = { id, discordName: m.name, discordUser: m.user, avatar: k?.avatar || null, tiktok: cleanHandle(k?.tiktok || store.get(ns, "dms/" + id)?.tiktok), level: k?.level ?? null, niche: k?.niche || "" };
   countOutreach(ns);
   try {
-    const sent = await discord.dm(id, text);
+    const sent = await bot.dm(id, text);
     logBrandDm(ns, gid, c, text, sent.channelId);
     const o = saveOutreach(ns, c, { status: "messaged", via: "brand", source: "discord", text, by: user.name, at: now(), error: null }, { what: `${user.name} messaged them from your bot` });
     audit.log(ns, audit.actorOf(user), { category: "creators", action: "creators.outreach", label: c.tiktok ? "@" + c.tiktok : m.name, summary: `Messaged ${m.name} from the brand bot (found in Discord search)` });

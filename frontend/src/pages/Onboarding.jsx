@@ -1,30 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useApp } from "../context/app.js";
-import { useCommunity, useCreators } from "../hooks/useCommunity.js";
-import { ago, fmtTime, initials } from "../lib/format.js";
+import { useCommunity } from "../hooks/useCommunity.js";
+import { ago, initials } from "../lib/format.js";
 import { BotAvatar, Empty, Ico, PageHead, Sw, Tabs } from "../components/ui.jsx";
+import Inbox, { unreadOutreach } from "../components/Inbox.jsx";
 
-const PHONE_RE = /(\+?\d[\d\s().-]{7,}\d)/;
 const answered = (t) => t.msgs.some((m) => m.from === "c");
-const STATUS = {
-  done: ["Onboarded", "good"], needs: ["Needs reply", "rose"], progress: ["In progress", ""], closed: ["DM not delivered", "line"],
-};
-const FILTERS = {
-  all: ["All conversations", () => true],
-  unread: ["Unread", (t) => t.unread],
-  needs: ["Needs a reply", (t) => t.status === "needs"],
-  done: ["Onboarded", (t) => t.status === "done"],
-  waiting: ["No reply yet", (t) => t.status === "progress" && !answered(t)],
-};
 
 export default function Onboarding() {
   const { view, setView, dms, cfg, saveCfg, toast, conn, isAdmin } = useApp();
   const tab = view.ob || "inbox";
-  const unread = dms.filter((d) => d.unread).length;
+  const unread = dms.filter((d) => d.unread).length + unreadOutreach();
   const on = cfg.dmNew !== false;
   return (
     <>
-      <PageHead title="Onboarding & DMs" desc="Every new member gets your welcome DM. All conversations live here, and you can reply as the bot.">
+      <PageHead title="Onboarding & DMs" desc="Every creator conversation in one inbox: Discord DMs with your bot, creators you reached through KREO, and TikTok Shop DMs (through Euka or Cruva).">
         <span className="pill line">{on ? "DMs on" : "DMs paused"}</span>
         <Sw checked={on} disabled={!isAdmin} label="DM new members" onChange={async (v) => { if (await saveCfg({ ...cfg, dmNew: v }, { sync: false })) toast(v ? "New members get the welcome DM" : "Welcome DMs paused"); }} />
       </PageHead>
@@ -34,130 +24,6 @@ export default function Onboarding() {
       {tab === "questions" && <Questions />}
       {tab === "responses" && <Responses />}
     </>
-  );
-}
-
-function Inbox() {
-  const { dms, view, setView, ob, cfg, botName, request, requestWait, toast, money, openCreator, canEdit } = useApp();
-  const { rows } = useCreators();
-  const [f, setF] = useState("all");
-  const [q, setQ] = useState("");
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [linking, setLinking] = useState(null); // draft TikTok handle while editing, or null
-  const [busy, setBusy] = useState("");
-  const box = useRef(null);
-  const ql = q.toLowerCase();
-  const list = dms.filter(FILTERS[f][1]).filter((t) => !ql || [t.name, t.user, t.tiktok].join(" ").toLowerCase().includes(ql) || t.msgs.some((m) => m.text.toLowerCase().includes(ql)));
-  const cur = dms.find((t) => t.userId === view.dm) || list[0] || null;
-  const curId = cur?.userId, isUnread = cur?.unread, count = cur?.msgs.length;
-
-  useEffect(() => { if (curId && isUnread) request("dm_read", { userId: curId }); }, [curId, isUnread, request]);
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [curId, count]);
-  useEffect(() => setLinking(null), [curId]);
-
-  if (!dms.length) return <div className="tile"><Empty title="No conversations yet">When someone joins your server, the bot DMs them your welcome message and their replies appear here. To try it now, open Responses and send the welcome DM to a member.</Empty></div>;
-
-  const cr = cur && rows.find((r) => r.member?.id === cur.userId);
-  const send = async () => {
-    const v = text.trim();
-    if (!v || sending) return;
-    setSending(true);
-    const r = await requestWait("dm", { userId: cur.userId, text: v });
-    setSending(false);
-    if (!r.ok) return toast(r.error || "Couldn’t send the DM.");
-    setText("");
-    toast("Sent as " + botName);
-  };
-  const act = async (type, payload, ok) => {
-    setBusy(type);
-    const r = await requestWait(type, { userId: cur.userId, ...payload });
-    setBusy("");
-    if (!r.ok) { toast(r.error || "That didn’t work. Try again."); return false; }
-    toast(ok);
-    return true;
-  };
-  const saveLink = async () => {
-    const h = (linking || "").trim();
-    if (await act("dm_link", { tiktok: h }, h ? `Linked to @${h.replace(/^@/, "").toLowerCase()}` : "TikTok unlinked")) setLinking(null);
-  };
-  const mark = (t) => {
-    if (cfg.waDetect === false) return t;
-    const m = t.match(PHONE_RE);
-    return m ? <>{t.slice(0, m.index)}<mark>{m[1]}</mark>{t.slice(m.index + m[1].length)}</> : t;
-  };
-
-  return (
-    <div className="inbox">
-      <div className="ib-list">
-        <div className="ib-f">
-          <input className="input" placeholder="Search DMs" aria-label="Search DMs" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input" aria-label="Filter" value={f} onChange={(e) => setF(e.target.value)}>{Object.entries(FILTERS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
-        </div>
-        <div className="convs">
-          {list.map((t) => {
-            const last = t.msgs[t.msgs.length - 1];
-            return (
-              <button key={t.userId} type="button" className={"conv" + (t.userId === curId ? " on" : "")} onClick={() => setView({ dm: t.userId })}>
-                <span className="cav">{initials(t.name)}</span>
-                <div style={{ minWidth: 0 }}><b>{t.name}</b><span className="pv">{last ? (last.from === "bot" ? "You: " : "") + last.text : t.error || "Not delivered"}</span></div>
-                <span className="tm">{ago(t.updatedAt)}{t.unread && <i className="unread" />}</span>
-              </button>
-            );
-          })}
-          {!list.length && <Empty title="No conversations match" />}
-        </div>
-      </div>
-      {cur && (
-        <>
-          <div className="thread">
-            <div className="th-h"><span className="cav r">{initials(cur.name)}</span><div style={{ minWidth: 0 }}><b>{cur.name}</b><span>@{cur.user} · DM with {botName}</span></div><div style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-              {cur.status === "needs" && <button className="btn sm ghost" type="button" disabled={!canEdit || !!busy} onClick={() => act("dm_status", { status: "done" }, "Marked as resolved")}><Ico name="check" />Resolve</button>}
-              {cur.status === "done" && answered(cur) && <button className="btn sm ghost" type="button" disabled={!canEdit || !!busy} onClick={() => act("dm_status", { status: "needs" }, "Reopened")}>Reopen</button>}
-              {cur.status === "closed" && <button className="btn sm" type="button" disabled={!canEdit || !!busy} onClick={() => act("welcome", {}, "Welcome DM sent again")}><Ico name="redo" />{busy === "welcome" ? "Sending…" : "Retry welcome DM"}</button>}
-              <span className={"pill " + STATUS[cur.status][1]}>{cur.status === "progress" && !answered(cur) ? "No reply yet" : STATUS[cur.status][0]}</span>
-            </div></div>
-            <div className="msgs" ref={box}>
-              {cur.msgs.map((m, i) => (
-                <div key={i} className="bubrow" style={{ alignItems: m.from === "bot" ? "flex-end" : "flex-start" }}>
-                  <div className={"bub " + (m.from === "bot" ? "me" : "ai")}>{m.from === "c" ? mark(m.text) : m.text}<span className="when">{fmtTime(m.at)}{m.by === "team" ? " · sent by your team" : ""}</span></div>
-                  {m.from === "c" && cfg.waDetect !== false && PHONE_RE.test(m.text) && <span className="det"><Ico name="wa" />Phone number found and saved to profile</span>}
-                </div>
-              ))}
-              {!cur.msgs.length && <Empty title="The welcome DM wasn’t delivered">{cur.error}</Empty>}
-            </div>
-            <form className="compose" onSubmit={(e) => { e.preventDefault(); send(); }}>
-              <textarea className="input" aria-label="Reply" placeholder={`Reply as ${botName}…`} value={text} disabled={!canEdit || sending} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
-              <button className="btn primary" type="submit" disabled={!canEdit || sending || !text.trim()}><Ico name="send" />{sending ? "Sending…" : "Send"}</button>
-            </form>
-          </div>
-          <aside className="ib-side">
-            <div><div className="sec-t">Creator</div><div className="dl">
-              <div><span className="k">Discord</span><span className="v">@{cur.user}</span><span /></div>
-              {linking === null ? (
-                <div><span className="k">TikTok</span><span className="v">{cur.tiktok ? "@" + cur.tiktok : <span className="muted">Not linked</span>}{cur.linkedBy === "team" && <span className="muted" style={{ fontSize: "var(--text-micro)" }}> · set by your team</span>}</span>{canEdit ? <button className="btn sm ghost" type="button" aria-label="Edit TikTok handle" onClick={() => setLinking(cur.tiktok ? "@" + cur.tiktok : "")}><Ico name="edit" /></button> : <span />}</div>
-              ) : (
-                <div style={{ gridTemplateColumns: "1fr" }}>
-                  <span className="k">TikTok handle</span>
-                  <input className="input" style={{ height: 34 }} autoFocus placeholder="@handle" value={linking} disabled={busy === "dm_link"} onChange={(e) => setLinking(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveLink(); if (e.key === "Escape") setLinking(null); }} />
-                  <div style={{ display: "flex", gap: 6 }}><button className="btn sm primary" type="button" disabled={busy === "dm_link"} onClick={saveLink}>Save</button><button className="btn sm ghost" type="button" onClick={() => setLinking(null)}>Cancel</button></div>
-                </div>
-              )}
-              <div><span className="k">Email</span><span className="v">{cr?.email || "—"}</span>{cr?.email ? <span className="src">CRM</span> : <span />}</div>
-              <div><span className="k">Phone</span><span className="v">{cr?.phone || "—"}</span>{cr?.phone ? <span className="src">CRM</span> : <span />}</div>
-              <div><span className="k">WhatsApp</span><span className="v">{cr?.wa || "—"}</span>{cr?.wa ? <span className={"src" + (cr.waSrc === "dm" ? " dm" : "")}>{cr.waSrc === "dm" ? "DM" : "CRM"}</span> : <span />}</div>
-              <div><span className="k">GMV</span><span className="v">{cr?.inCrm ? money(cr.gmv, true) : "—"}</span><span /></div>
-            </div></div>
-            <div><div className="sec-t">Onboarding</div><div className="ob-steps">
-              {ob.questions.map((q2, i) => { const ok = q2 in (cur.answers || {}) || (cur.status !== "progress" && cur.status !== "closed" && i < cur.step); return <div key={i}><span className={"s" + (ok ? " ok" : "")}>{ok && <Ico name="check" />}</span><span>{q2}</span></div>; })}
-            </div></div>
-            {cur.roleError && <div className="hint warn"><Ico name="shield" /><div>{cur.roleError}</div></div>}
-            {cur.tiktok && !cr?.inCrm && <p className="muted" style={{ fontSize: "var(--text-micro)" }}>@{cur.tiktok} has no sales in your CRM yet. If that’s a typo, fix the handle above.</p>}
-            {cr && <button className="btn" type="button" onClick={() => openCreator(cr.key)}><Ico name="users" />Open creator profile</button>}
-          </aside>
-        </>
-      )}
-    </div>
   );
 }
 

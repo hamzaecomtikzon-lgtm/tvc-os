@@ -11,6 +11,7 @@ import { AUTOS, COMM_TABS, TABS } from "../lib/constants.js";
 import { BotAvatar, Ico, Pop, Skel, Toast } from "./ui.jsx";
 import { Logo } from "./site.jsx";
 import CreatorDrawer from "./CreatorDrawer.jsx";
+import { unreadOutreach } from "./Inbox.jsx";
 import Dashboard from "../pages/Dashboard.jsx";
 import Analytics from "../pages/Analytics.jsx";
 import Approvals from "../pages/Approvals.jsx";
@@ -70,7 +71,7 @@ function Side({ tab, open, close, collapsed }) {
   const badge = {
     approvals: drafts.filter((d) => d.status === "pending").length,
     automations: AUTOS.filter((a) => autos[a.key]?.enabled).length + customs.filter((c) => c.on).length,
-    onboarding: dms.filter((d) => d.unread).length,
+    onboarding: dms.filter((d) => d.unread).length + unreadOutreach(),
   };
   const left = Math.max(0, TRIAL_DAYS - Math.floor((Date.now() - Date.parse(user.createdAt || Date.now())) / 864e5));
   return (

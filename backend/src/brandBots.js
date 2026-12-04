@@ -74,6 +74,14 @@ for (const row of q.all.all()) {
 setBotResolver((ns) => (ns && bots.get(ns)?.client) || null);
 
 export const hasOwnBot = (ns) => Boolean(ns && bots.has(ns));
+/** The workspace's own bot client (never the shared one), or null when it hasn't activated or connected one. */
+export const ownDiscord = (ns) => (ns && bots.get(ns)?.client) || null;
+/** The workspace's own bot for messages that must come from the brand (the inbox): never KREO's or the shared bot. */
+export function ownBotOrThrow(ns) {
+  const c = ownDiscord(ns);
+  if (!c) throw Object.assign(new Error("Messages from the inbox only go out from your own bot. Activate it in Settings → Bot & server first."), { status: 409, code: "no_own_bot" });
+  return c;
+}
 /** The live connection status for this workspace's bot (its own, or the shared one). */
 export const botGateway = (ns) => (hasOwnBot(ns) ? bots.get(ns).gw.status : sharedGateway.status);
 

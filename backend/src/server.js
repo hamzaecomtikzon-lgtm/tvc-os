@@ -15,6 +15,7 @@
  *   GET|POST /api/join/<token>                 the creator join page behind KREO's invite button (public, see creators.js)
  *   /api/kreo/creators, /api/kreo/invite       the KREO creator database (platform admins only, see creators.js)
  *   /api/creator-search                        AI creator search + outreach, for brands: KREO (search.js), Discord and TikTok (sources.js)
+ *   /api/inbox/*                               the brand inbox: DMs from the brand's own bot only, mark read (see inbox.js)
  */
 import "./env.js";
 import { createServer } from "node:http";
@@ -36,6 +37,7 @@ import { creatorsRoute, joinRoute, startCreatorRefresh } from "./creators.js";
 import { searchRoute } from "./search.js";
 import { isSourcePath, sourcesRoute, startEukaSync } from "./sources.js";
 import { eukaBrand, eukaCallback, eukaConnected, eukaRoute } from "./euka.js";
+import { inboxRoute } from "./inbox.js";
 
 /** Display names for the CRMs a workspace can read its data from. */
 const CRM_NAMES = { cruva: "Cruva", reacher: "Reacher", euka: "Euka" };
@@ -49,9 +51,9 @@ function signedIn(user, action, label, how) {
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 1024 * 1024;
 // Collections the browser may write. Everything else (discord, requests, activity…) is written by the server.
-const WRITABLE = ["workspace", "config", "automations", "allowlist", "scoring", "onboarding", "drafts", "custom", "shortlists"];
+const WRITABLE = ["workspace", "config", "automations", "allowlist", "scoring", "onboarding", "drafts", "custom", "shortlists", "inbox"];
 // What moderators may write too (viewers never write). Everything else needs an owner or admin.
-const TEAM_WRITABLE = ["drafts/", "shortlists/"];
+const TEAM_WRITABLE = ["drafts/", "shortlists/", "inbox/"];
 // What each role may do besides reading. Viewers only read.
 const MOD_JOBS = ["post", "reject", "test", "dm", "dm_read", "draft", "dm_link", "dm_status", "welcome"];
 const PATH_RE = /^([a-z_]+)\/([A-Za-z0-9_.-]{1,80})$/;
@@ -187,6 +189,8 @@ async function route(req, res) {
   // Euka (TikTok Shop DMs): connect, pick the brand, disconnect.
   if (p === "/api/euka" || p.startsWith("/api/euka/")) return send(res, 200, await eukaRoute({ p, m, user, readJson: () => readJson(req) }));
   // The brand's own Discord bot (instead of the shared one): connect with its token, check it, disconnect.
+  // The inbox: Discord messages from the brand's own bot only, mark KREO and TikTok conversations read (see inbox.js).
+  if (p.startsWith("/api/inbox/")) return send(res, 200, await inboxRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p === "/api/bot") return send(res, 200, await botRoute({ m, user, readJson: () => readJson(req) }));
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
