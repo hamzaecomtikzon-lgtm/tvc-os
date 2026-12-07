@@ -3,7 +3,7 @@
  * summary with simulated tax/discount/credit, trial and recurring disclosure, processing,
  * 3-D Secure authentication, success and failure with retry.
  *
- * Card safety: only the synthetic test cards listed by the server work. The typed card number,
+ * Card safety: only the synthetic test card numbers known to the server work. The typed card number,
  * expiry and CVC stay in this component; the server only receives the test card's id (plus the
  * cardholder name and expiry month/year). Real card numbers are refused before anything is sent.
  * Also used to retry a failed payment (purpose "retry") and to add a card (purpose "addCard").
@@ -82,7 +82,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
     }
     if (!useSaved) {
       if (digits(number).length < 16) e.number = "Enter a card number.";
-      else if (!testCard) e.number = "Demo mode only accepts the test cards listed below. Never enter a real card.";
+      else if (!testCard) e.number = "Demo mode accepts only synthetic test card numbers. Never enter a real card.";
       if (!parseExp(exp)) e.exp = "Enter a future expiry (MM / YY).";
       if (!/^\d{3,4}$/.test(cvc)) e.cvc = "Enter the 3-digit security code.";
       if (!holder.trim()) e.holder = "Enter the name on the card.";
@@ -124,7 +124,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
   return (
     <div className="dlg co-dlg" role="dialog" aria-modal="true" aria-label={title}>
       <div className="co">
-        <div className="co-test" role="note"><Ico name="eye" /> TEST MODE · simulated payment. Use the test cards below; never enter a real card. Nothing is charged.</div>
+        <div className="co-test" role="note"><Ico name="eye" /> TEST MODE · simulated payment. No real payment is processed and nothing is charged. Never enter a real card.</div>
         <button className="co-x iconbtn" type="button" aria-label="Close checkout" onClick={onClose} disabled={["processing", "auth"].includes(step)}><Ico name="x" /></button>
 
         {step === "success" && <Success purpose={purpose} result={result} plan={plan} onClose={onClose} />}
@@ -203,7 +203,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
                   <>
                     <Field label="Card number" error={errors.number}>
                       <div className="co-num">
-                        <input className="input" inputMode="numeric" value={number} onChange={(e) => setNumber(groupCard(e.target.value))} placeholder="4242 4242 4242 4242" autoComplete="off" name="demo-card" aria-describedby="co-cards" spellCheck={false} />
+                        <input className="input" inputMode="numeric" value={number} onChange={(e) => setNumber(groupCard(e.target.value))} placeholder="4242 4242 4242 4242" autoComplete="off" name="demo-card" spellCheck={false} />
                         {testCard && <span className="co-brand in">{testCard.brand}</span>}
                       </div>
                     </Field>
@@ -211,16 +211,6 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
                       <Field label="Expiry" error={errors.exp}><input className="input" inputMode="numeric" value={exp} onChange={(e) => { const d = digits(e.target.value).slice(0, 4); setExp(d.length > 2 ? d.slice(0, 2) + " / " + d.slice(2) : d); }} placeholder="MM / YY" autoComplete="off" name="demo-exp" /></Field>
                       <Field label="CVC" error={errors.cvc}><input className="input" inputMode="numeric" value={cvc} onChange={(e) => setCvc(digits(e.target.value).slice(0, 4))} placeholder="123" autoComplete="off" name="demo-cvc" /></Field>
                       <Field label="Name on card" error={errors.holder}><input className="input" value={holder} onChange={(e) => setHolder(e.target.value)} autoComplete="off" name="demo-holder" /></Field>
-                    </div>
-                    <div className="co-tests" id="co-cards">
-                      <span className="muted bl-small">Test cards (click to fill · any future expiry · any CVC):</span>
-                      <div className="co-chips">
-                        {demo.cards.map((c) => (
-                          <button key={c.id} type="button" className={"co-chip" + (testCard?.id === c.id ? " on" : "")} onClick={() => { setNumber(c.number); if (!exp) setExp("12 / 30"); if (!cvc) setCvc("123"); setErrors({}); }}>
-                            <code>{c.number}</code><span>{c.label}</span>
-                          </button>
-                        ))}
-                      </div>
                     </div>
                   </>
                 )}

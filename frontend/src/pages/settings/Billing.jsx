@@ -9,7 +9,6 @@ import { END_REASON, Pill, cycleText, day, limitText, money, per, subStatus, use
 import { ModeSwitch, demoView, useDemoMode, usePlanActions } from "../../components/billing/actions.jsx";
 import { COUNTRIES } from "../../components/billing/Checkout.jsx";
 import { PaymentHistory } from "../../components/billing/History.jsx";
-import { DemoControls } from "../../components/billing/DemoControls.jsx";
 
 const ENTITLED = ["trialing", "active", "past_due"];
 
@@ -128,7 +127,6 @@ export function Billing() {
       {d && <Methods d={d} live={live} runner={runner} onAdd={() => open({ type: "addCard" })} />}
       {d && <Profile d={d} runner={runner} />}
       {v.canView && <PaymentHistory view={v} refundBusy={runner.busy === "refund"} onRefund={(p, cents, reason) => runner.run("refund", { paymentId: p.id, amountCents: cents, reason }, { intent: "refund" })} />}
-      {d && <DemoControls demo={d} run={runner.run} busy={runner.busy} />}
 
       {confirm && (
         <Dialog title="Cancel your plan?" onClose={() => setConfirm(false)} actions={<><button className="btn sm ghost" type="button" onClick={() => setConfirm(false)}>Keep plan</button><button className="btn sm primary" type="button" disabled={busy} onClick={realCancel}>Cancel at period end</button></>}>
