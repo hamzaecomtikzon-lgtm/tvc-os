@@ -14,8 +14,8 @@ import { sql } from "./db.js";
 import { billingConfig, ENTITLED } from "./config.js";
 import { getPlans, planByKey } from "./plans.js";
 import { activeProvider, PROVIDERS } from "./providers/index.js";
-import { demo, periodEnd } from "./providers/demo.js";
-import { clearMode, currentSubscription, entitledSubscription, payments, subscription, subscriptionByExternal, upsertPayment, upsertSubscription } from "./subscriptions.js";
+import { demoRun, demoState, payView } from "./demo.js";
+import { currentSubscription, entitledSubscription, payments, subscription, subscriptionByExternal, upsertPayment, upsertSubscription } from "./subscriptions.js";
 import { effectivePlan, featureList, realMode, usageReport } from "./entitlements.js";
 import { isPlatformAdmin } from "../kreo.js";
 import * as audit from "../audit.js";
@@ -51,10 +51,6 @@ const subView = (s) => s && {
   cancelAtPeriodEnd: Boolean(s.cancel_at_period_end), periodStart: s.current_period_start, periodEnd: s.current_period_end,
   canceledAt: s.canceled_at, endedAt: s.ended_at, amountCents: s.amount_cents, currency: s.currency, manageUrl: s.manage_url, updatedAt: s.updated_at,
 };
-const payView = (p) => ({
-  id: p.id, mode: p.mode, provider: p.provider, status: p.status, amountCents: p.amount_cents, refundedCents: p.refunded_cents, currency: p.currency,
-  plan: p.plan_key, cycle: p.cycle, description: p.description, receiptUrl: p.receipt_url, failureReason: p.failure_reason, paidAt: p.paid_at, createdAt: p.created_at,
-});
 
 /** Everything the billing page and pricing page need for this user's brand. */
 export function billingState(user) {
@@ -78,7 +74,7 @@ export function billingState(user) {
     demo: null,
   };
   if (demoAllowed(user)) {
-    out.demo = { subscription: subView(currentSubscription(ns, "demo")), payments: payments(ns, "demo").map(payView) };
+    out.demo = demoState(ns);
   }
   return out;
 }
@@ -213,78 +209,8 @@ export async function applyEvent(provider, n) {
   return { status: "processed", ns };
 }
 
-/* ---------- DEMO (simulated; mode='demo'; grants nothing) ---------- */
+/* ---------- DEMO (simulated; mode='demo'; grants nothing) — see demo.js ---------- */
 export function demoAction(user, action, body = {}) {
   needDemo(user);
-  const ns = user.workspace;
-  const cur = currentSubscription(ns, "demo");
-  const live = cur && ENTITLED.includes(cur.status) ? cur : null;
-  const label = (k) => planByKey(k)?.name || k;
-  const note = (summary) => record(ns, user, "billing.demo", "DEMO", `DEMO · ${summary}`);
-
-  switch (action) {
-    case "checkout": {
-      // Simulated checkout: no card details are asked for or stored. outcome 'fail' simulates a decline.
-      const plan = checkoutPlan(body.plan, body.cycle);
-      if (body.outcome === "fail") {
-        const fake = { id: null, amount_cents: body.cycle === "yearly" ? plan.yearly : plan.monthly, currency: "usd", plan_key: plan.key, cycle: body.cycle };
-        upsertPayment(demo.payment({ ns, sub: fake, status: "failed" }));
-        note(`Simulated a declined checkout for ${plan.name}`);
-        return { ok: false, message: "DEMO: the simulated payment was declined. Nothing was charged." };
-      }
-      const state = demo.activate({ ns, plan, cycle: body.cycle, trial: Boolean(body.trial) && !live });
-      const { sub } = upsertSubscription(state);
-      if (sub.status === "active") upsertPayment(demo.payment({ ns, sub, status: "paid" }));
-      note(`${live ? (live.plan_key === plan.key ? "Changed billing cycle" : "Changed plan") + ` from ${label(live.plan_key)} to` : "Activated"} ${plan.name} (${body.cycle})${sub.status === "trialing" ? " with a trial" : ""}`);
-      return { ok: true };
-    }
-    case "cancel": {
-      if (!live) throw err(404, "There’s no demo subscription to cancel.", "no_subscription");
-      if (body.now) upsertSubscription({ ...live, status: "canceled", canceled_at: now(), ended_at: now(), source_updated_at: now() });
-      else upsertSubscription({ ...live, cancel_at_period_end: 1, canceled_at: now(), source_updated_at: now() });
-      note(body.now ? "Cancelled immediately" : "Cancelled at the end of the period");
-      return { ok: true };
-    }
-    case "resume": {
-      if (!live?.cancel_at_period_end) throw err(404, "There’s no cancelled demo plan to resume.", "nothing_to_resume");
-      upsertSubscription({ ...live, cancel_at_period_end: 0, canceled_at: null, source_updated_at: now() });
-      note("Resumed the plan");
-      return { ok: true };
-    }
-    case "renew": {
-      if (!live) throw err(404, "There’s no demo subscription to renew.", "no_subscription");
-      const start = live.current_period_end || now();
-      const { sub } = upsertSubscription({ ...live, status: "active", current_period_start: start, current_period_end: periodEnd(start, live.cycle), source_updated_at: now() });
-      upsertPayment(demo.payment({ ns, sub, status: "paid" }));
-      note("Simulated a renewal payment");
-      return { ok: true };
-    }
-    case "fail_payment": {
-      if (!live) throw err(404, "There’s no demo subscription.", "no_subscription");
-      const { sub } = upsertSubscription({ ...live, status: "past_due", source_updated_at: now() });
-      upsertPayment(demo.payment({ ns, sub, status: "failed" }));
-      note("Simulated a failed renewal (past due, grace period)");
-      return { ok: true };
-    }
-    case "refund": {
-      const last = payments(ns, "demo").find((p) => p.status === "paid");
-      if (!last) throw err(404, "There’s no demo payment to refund.", "no_payment");
-      upsertPayment({ ...last, status: "refunded", refunded_cents: last.amount_cents });
-      note("Simulated a refund");
-      return { ok: true };
-    }
-    case "expire": {
-      if (!live) throw err(404, "There’s no demo subscription.", "no_subscription");
-      upsertSubscription({ ...live, status: "expired", ended_at: now(), source_updated_at: now() });
-      note("Simulated the subscription expiring");
-      return { ok: true };
-    }
-    case "reset": {
-      clearMode(ns, "demo");
-      note("Cleared the demo billing data");
-      return { ok: true };
-    }
-    default:
-      throw err(404, "Unknown demo action.", "not_found");
-  }
+  return demoRun(user, action, body);
 }
