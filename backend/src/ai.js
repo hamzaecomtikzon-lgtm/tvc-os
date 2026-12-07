@@ -3,9 +3,16 @@
  * in backend/.env the chat manager stays off and everything else works.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { currentWorkspace } from "./discord.js";
+import { bump } from "./billing/usage.js";
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 let client = null;
+/** Every model call goes through here so the brand's monthly AI usage is counted (never blocks). */
+const create = (args) => {
+  bump(currentWorkspace(), "aiMessagesPerMonth");
+  return client.beta.messages.create(args);
+};
 
 const str = { type: "string" };
 const obj = (props) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
@@ -80,7 +87,7 @@ export const ai = {
       "REPLY: the following lines are the message to post. ESCALATE: the following lines are one sentence for the moderators saying what the creator needs. SKIP: the message doesn't need an answer from you (banter between creators, a reaction, something already answered).",
     ].filter(Boolean).join("\n\n");
     const recent = history.length ? "Recent messages in the channel:\n" + history.map((h) => `${h.who}: ${h.text}`).join("\n") + "\n\n" : "";
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 2000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -123,7 +130,7 @@ export const ai = {
     ].filter(Boolean).join("\n");
 
     const hooks = (video.hooks || []).map((x, i) => `${i}. [${x.score ?? "?"}/10] ${x.hook}`).join("\n") || "(none detected)";
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -191,7 +198,7 @@ export const ai = {
         rules ? `${brand}'s content rules: ${rules}` : "No content rules given.",
       ].filter(Boolean).join("\n"),
     });
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -225,7 +232,7 @@ export const ai = {
     ].filter(Boolean).join("\n\n");
 
     const history = chat.slice(-12).map(([who, t]) => `${who === "ai" ? "Builder" : "User"}: ${t}`).join("\n");
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 4000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -304,7 +311,7 @@ export const ai = {
       "`name` is a 2 to 4 word title for the layout, `tagline` one sentence on what makes it fit.",
       "Write plain, concrete descriptions. Don't invent commission rates, prices or promises.",
     ].join("\n\n");
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 6000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -347,7 +354,7 @@ export const ai = {
       "summary: one short sentence describing what you searched for, e.g. \"L1–L2 health creators in the US with 10k+ followers\".",
     ].join("\n\n");
     const int = { type: "integer" };
-    const res = await client.beta.messages.create({
+    const res = await create({
       model: MODEL,
       max_tokens: 1500,
       betas: ["server-side-fallback-2026-07-01"],

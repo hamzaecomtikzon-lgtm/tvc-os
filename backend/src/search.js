@@ -20,6 +20,8 @@
 import { store, sql } from "./store.js";
 import { discord, dmRefusal } from "./discord.js";
 import { ai } from "./ai.js";
+import { bump } from "./billing/usage.js";
+import { guard } from "./billing/entitlements.js";
 import * as audit from "./audit.js";
 import { LEVELS } from "./levels.js";
 import { COUNTRIES, NICHES, dmCreator, getCreator } from "./creators.js";
@@ -186,12 +188,14 @@ export function guardOutreach(ns, key, name, raw) {
   }
   const mine = (sentToday.get(ns) || []).filter((t) => Date.now() - t < 24 * 3600_000);
   if (mine.length >= PER_DAY) throw fail(429, `That’s ${PER_DAY} creators today. Try again tomorrow, so creators don’t get spammed.`, "rate_limited");
+  guard(ns, "outreachPerMonth"); // plan limit: observe-only unless BILLING_ENFORCEMENT=enforce
   return text;
 }
 export function countOutreach(ns) {
   const mine = (sentToday.get(ns) || []).filter((t) => Date.now() - t < 24 * 3600_000);
   mine.push(Date.now());
   sentToday.set(ns, mine);
+  bump(ns, "outreachPerMonth");
 }
 
 /** An invite link to the brand's server, made by the brand's bot (kept for 6 days). */

@@ -1,4 +1,4 @@
-// Settings → Team, Notifications and Plan & billing tabs.
+// Settings → Team and Notifications tabs (Plan & billing is in Billing.jsx).
 import { useEffect, useState } from "react";
 import { useApp } from "../../context/app.js";
 import { api } from "../../services/api.js";
@@ -67,21 +67,6 @@ export function Notifications() {
       {rows.map(([k, l, d]) => (
         <div key={k} className="trow"><div><b>{l}</b><span>{d}</span></div><Sw checked={k === "digest" ? !!cfg[k] : cfg[k] !== false} disabled={!isAdmin} label={l} onChange={(v) => saveCfg({ ...cfg, [k]: v }, { sync: false }).then((ok) => ok && toast("Saved"))} /></div>
       ))}
-    </section>
-  );
-}
-
-export function Billing() {
-  const plans = [["Starter", 99, ["1 Discord server", "4 built-in automations", "Approvals in Discord + Kreo"]], ["Growth", 249, ["Everything in Starter", "All 6 automations + custom", "DM inbox and WhatsApp capture"], true], ["Agency", 599, ["Up to 10 brands", "Custom bots per brand", "Priority support"]]];
-  return (
-    <section className="card2">
-      <div className="h"><h3>Plan</h3><p>Billing isn’t connected yet: nothing is charged, every feature is available, and the trial counter doesn’t lock anything.</p></div>
-      <div className="plans">
-        {plans.map(([n, p, f, on]) => (
-          <div key={n} className={"plan" + (on ? " on" : "")}><b>{n}</b><div className="price">${p}<small> /month</small></div><ul>{f.map((x) => <li key={x}>{x}</li>)}</ul><button className={"btn sm" + (on ? " primary" : "")} type="button" disabled>{on ? "Current trial" : "Not available yet"}</button></div>
-        ))}
-      </div>
-      <p className="muted" style={{ fontSize: "var(--text-micro)" }}>Placeholder prices. Checkout needs a payment provider, which hasn’t been set up.</p>
     </section>
   );
 }

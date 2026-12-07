@@ -37,7 +37,7 @@ const q = {
 
 export const CATEGORIES = {
   posts: "Drafts & posts", automations: "Automations", creators: "Creators & DMs", onboarding: "Onboarding",
-  bot: "Bot & server", team: "Team", security: "Security", settings: "Settings",
+  bot: "Bot & server", team: "Team", security: "Security", settings: "Settings", billing: "Billing",
 };
 
 /** The short name shown in the Action column, by action code. */
@@ -59,6 +59,10 @@ export const ACTIONS = {
   "onboarding.welcome": "Sent welcome DM", "onboarding.welcome_failed": "Welcome DM failed", "onboarding.welcome_all": "Sent welcome DMs", "onboarding.done": "Finished onboarding",
   "role.give": "Gave role", "role.give_failed": "Role failed",
   "creators.outreach": "Messaged creator", "creators.list": "Saved to list",
+  "billing.checkout": "Started checkout", "billing.cancel": "Cancelled plan", "billing.resume": "Resumed plan", "billing.sync": "Refreshed subscription",
+  "billing.subscription": "Subscription changed", "billing.payment": "Payment", "billing.replace_failed": "Old membership not cancelled", "billing.contact": "Contacted sales",
+  "billing.demo": "Demo billing", "billing.verify": "Verified payments", "billing.plans": "Changed plans", "billing.reconcile": "Reconciled billing",
+  "billing.override": "Plan override", "billing.override_clear": "Removed plan override",
   "bot.own_connect": "Connected own bot", "bot.own_disconnect": "Back to shared bot", "bot.activate": "Activated brand bot",
 };
 export const actionLabel = (code) => ACTIONS[code] || String(code).split(".").pop().replace(/_/g, " ");

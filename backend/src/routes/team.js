@@ -3,6 +3,7 @@
  */
 import { auth } from "../auth.js";
 import * as audit from "../audit.js";
+import { guard } from "../billing/entitlements.js";
 import { readJson, send } from "./http.js";
 
 /** The routes below, in order. Answers (headers sent) when one matches; otherwise returns without touching `res`. */
@@ -17,6 +18,7 @@ export async function teamRoute({ req, res, p, m, user, ns, needAdmin, record })
   if (p === "/api/team" && m === "POST") {
     needAdmin();
     const body = await readJson(req);
+    guard(ns, "teamMembers"); // plan limit: observe-only unless BILLING_ENFORCEMENT=enforce
     auth.invite(ns, body);
     record({ category: "team", action: "team.invite", label: String(body.email).trim().toLowerCase(), summary: `Invited ${String(body.email).trim().toLowerCase()} as ${body.role}` });
     return send(res, 200, auth.team(ns));

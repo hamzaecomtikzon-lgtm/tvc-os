@@ -5,6 +5,7 @@ import { Empty, Ico, PageHead, Skel, Tabs } from "../components/ui.jsx";
 import { CreatorDatabase, InviteCreators } from "../components/KreoCreators.jsx";
 import KreoInbox from "../components/KreoInbox.jsx";
 import CustomerBots from "../components/CustomerBots.jsx";
+import PaymentIntegrations from "../components/PaymentIntegrations.jsx";
 
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -80,7 +81,11 @@ export default function KreoBot() {
           {st.error && <p className="kb-err">{st.error}</p>}
         </section>
 
-        {!st.configured ? <><section className="card2"><Setup /></section><CustomerBots /></> : (
+        {/* Payment integrations don't depend on the KREO bot, so they're reachable before it's set up. */}
+        {!st.configured ? (tab === "payments" ? <><button className="btn sm ghost" type="button" onClick={() => go("overview")}><Ico name="back" />KREO bot setup</button><PaymentIntegrations /></> : <>
+          <section className="card2"><Setup /></section><CustomerBots />
+          <section className="card2 kb-jump"><button type="button" onClick={() => go("payments")}><Ico name="card" /><span><b>Payment integrations</b><small>{KB_TABS.find(([k]) => k === "payments")[3]}</small></span><Ico name="chevRight" /></button></section>
+        </>) : (
           <>
             <Tabs value={tab} onChange={go} tabs={KB_TABS.map(([k, label, icon]) => [k, <><Ico name={icon} />{label}</>])} />
 
@@ -125,6 +130,7 @@ export default function KreoBot() {
             {tab === "creators" && <CreatorDatabase reloadKey={sentAt} />}
             {tab === "invite" && (hasServers ? <InviteCreators guilds={st.guilds} membersIntent={membersOn} onSent={() => { setSentAt(Date.now()); }} /> : noServer)}
             {tab === "bots" && <CustomerBots />}
+            {tab === "payments" && <PaymentIntegrations />}
             {tab === "messages" && (hasServers ? <KreoInbox guilds={st.guilds} botName={st.bot.name} botAvatar={st.bot.avatar} /> : noServer)}
           </>
         )}
@@ -140,6 +146,7 @@ export const KB_TABS = [
   ["invite", "Invite creators", "send", "Send the Join KREO button, and turn auto-invite on or off"],
   ["messages", "Messages", "chat", "KREO’s inbox: reply to creators and start new conversations"],
   ["bots", "Customer bots", "server", "Each workspace’s own Discord bot: status, connect a token for a customer, disconnect"],
+  ["payments", "Payment integrations", "card", "Whop and Stripe status, setup checklist, plans, overrides and the webhook log"],
 ];
 
 function Check({ ok, title, fix }) {

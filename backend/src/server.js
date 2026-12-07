@@ -16,6 +16,8 @@
  *   /api/kreo/creators, /api/kreo/invite       the KREO creator database (platform admins only, see creators.js)
  *   /api/creator-search                        AI creator search + outreach, for brands: KREO (search.js), Discord and TikTok (sources.js)
  *   /api/bot, /api/admin/bots                  the workspace's own Discord bot; platform admins assist (see brandBots.js)
+ *   /api/billing/*, /api/admin/billing/*      plans, subscriptions, usage; payment integrations (see billing/routes.js)
+ *   POST /api/billing/webhook/<provider>       payment provider webhooks (public, signature-verified)
  *   /api/inbox/*                               the brand inbox: DMs from the brand's own bot only, mark read (see inbox.js)
  *
  * Route groups live in routes/: public.js (no sign-in needed), settings.js (audit, config, CRM
@@ -44,6 +46,7 @@ import { settingsRoute } from "./routes/settings.js";
 import { aiRoute } from "./routes/ai.js";
 import { teamRoute } from "./routes/team.js";
 import { docsRoute } from "./routes/docs.js";
+import { adminBillingRoute, billingRoute, billingWebhookRoute, startBillingReconcile } from "./billing/routes.js";
 
 const PORT = Number(process.env.PORT) || 8787;
 // What each role may do besides reading. Viewers only read.
@@ -54,6 +57,9 @@ async function route(req, res) {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname;
   const m = req.method;
+
+  // Payment provider webhooks: no session; verified by signature on the raw body (billing/webhooks.js).
+  if (p.startsWith("/api/billing/webhook/")) return send(res, 200, await billingWebhookRoute({ req, p, m }));
 
   // Sign-in, sign-up and the other routes that need no account (routes/public.js).
   await publicRoute({ req, res, url, p, m });
@@ -83,6 +89,12 @@ async function route(req, res) {
   if (p.startsWith("/api/inbox/")) return send(res, 200, await inboxRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p.startsWith("/api/admin/bots")) return send(res, 200, await adminBotRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p === "/api/bot") return send(res, 200, await botRoute({ m, user, readJson: () => readJson(req) }));
+  // Plans and billing for this brand; payment integrations for platform admins (billing/routes.js).
+  if (p === "/api/billing" || p.startsWith("/api/billing/")) return send(res, 200, await billingRoute({ p, m, user, readJson: () => readJson(req) }));
+  if (p === "/api/admin/billing" || p.startsWith("/api/admin/billing/")) {
+    const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0];
+    return send(res, 200, await adminBillingRoute({ p, m, user, url, readJson: () => readJson(req), origin: `${proto}://${req.headers["x-forwarded-host"] || req.headers.host}` }));
+  }
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
   if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req) }));
@@ -137,6 +149,8 @@ startKreo();
 // Joined KREO creators: re-read their numbers from the CRM once a day.
 startCreatorRefresh();
 startEukaSync();
+// Billing: re-read subscriptions from the payment provider now and then (does nothing without one).
+startBillingReconcile();
 // Each customer bot has its own live connection, restored from the database.
 startBrandBots(onEvent);
 // Bring each workspace's channels and member list up to date.

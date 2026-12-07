@@ -13,6 +13,7 @@ export const TABS = {
   "audit-logs": "Audit logs",
   "kreo-bot": "KREO bot",
   "creator-search": "Creator search",
+  pricing: "Plans & pricing",
 };
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

@@ -5,7 +5,8 @@ import { Workspace } from "./settings/Workspace.jsx";
 import { Bot } from "./settings/Bot.jsx";
 import { Channels } from "./settings/Channels.jsx";
 import { Crm } from "./settings/Crm.jsx";
-import { Billing, Notifications, Team } from "./settings/Account.jsx";
+import { Notifications, Team } from "./settings/Account.jsx";
+import { Billing } from "./settings/Billing.jsx";
 const TABS = [["workspace", "Workspace", "home"], ["bot", "Bot & server", "server"], ["channels", "Channels", "hash"], ["crm", "CRM & data", "plug"], ["team", "Team", "users"], ["notifications", "Notifications", "bell"], ["billing", "Plan & billing", "card"]];
 const PANELS = { workspace: Workspace, bot: Bot, channels: Channels, crm: Crm, team: Team, notifications: Notifications, billing: Billing };
 

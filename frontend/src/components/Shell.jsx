@@ -23,9 +23,11 @@ import Settings from "../pages/Settings.jsx";
 import AuditLogs from "../pages/AuditLogs.jsx";
 import KreoBot from "../pages/KreoBot.jsx";
 import CreatorSearch from "../pages/CreatorSearch.jsx";
+import Pricing from "../pages/Pricing.jsx";
+import { api } from "../services/api.js";
 import SetupOverlay from "../pages/SetupOverlay.jsx";
 
-const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "automation-builder": Builder, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch };
+const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "automation-builder": Builder, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch, pricing: Pricing };
 const TRIAL_DAYS = 14;
 
 /** Sidebar sections. `show` hides an item from people who can't use it. */
@@ -39,10 +41,11 @@ const NAV = [
 ];
 const SECTION = Object.fromEntries(NAV.flatMap((s) => s.items.map(([k]) => [k, s.label])));
 SECTION["automation-builder"] = "Community";
+SECTION.pricing = "Workspace";
 
 const SETTINGS_TABS = { workspace: "Workspace", bot: "Bot & server", channels: "Channels", crm: "CRM & data", team: "Team", notifications: "Notifications", billing: "Plan & billing" };
 const OB_TABS = { inbox: "Inbox", questions: "Questions", responses: "Responses" };
-const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages", bots: "Customer bots" };
+const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages", bots: "Customer bots", payments: "Payment integrations" };
 const AP_TABS = { pending: "Waiting on you", posted: "Posted", rejected: "Rejected" };
 
 /** One or two sentences per page for the help menu. */
@@ -58,6 +61,7 @@ const PAGE_HELP = {
   workspace: "Your workspace, bot, channels, CRM connection, team and plan.",
   "audit-logs": "Who did what and when, for owners and admins.",
   "kreo-bot": "The platform’s official KREO bot: servers, invites, the creator database and test DMs.",
+  pricing: "Plans for your brand: monthly or yearly, what each includes, and how to change plan. Your whole team shares the brand’s plan.",
 };
 
 const readCollapsed = () => { try { return localStorage.getItem("kreo.side") === "collapsed"; } catch { return false; } };
@@ -74,6 +78,17 @@ function Side({ tab, open, close, collapsed }) {
     onboarding: dms.filter((d) => d.unread).length + unreadOutreach(),
   };
   const left = Math.max(0, TRIAL_DAYS - Math.floor((Date.now() - Date.parse(user.createdAt || Date.now())) / 864e5));
+  // The brand's plan, from billing. Until paid plans are switched on, the original trial card shows.
+  const [plan, setPlan] = useState(null);
+  useEffect(() => { api("GET", "/billing").then(setPlan, () => setPlan(null)); }, [tab]);
+  useEffect(() => {
+    const on = (e) => setPlan(e.detail);
+    window.addEventListener("kreo:billing", on);
+    return () => window.removeEventListener("kreo:billing", on);
+  }, []);
+  const sub = plan?.subscription && ["trialing", "active", "past_due"].includes(plan.subscription.status) ? plan.subscription : null;
+  const showPlan = plan && (plan.provider || sub || plan.effective.source === "override");
+  const date = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
   return (
     <>
       {open && <button className="side-bg" type="button" aria-label="Close navigation" onClick={close} />}
@@ -104,12 +119,20 @@ function Side({ tab, open, close, collapsed }) {
             );
           })}
         </nav>
+        {showPlan ? (
+          <div className="trial">
+            <b>{plan.effective.name} plan</b>
+            <span>{sub ? (sub.status === "past_due" ? "Payment failed: update your payment method" : sub.cancelAtPeriodEnd ? `Ends ${date(sub.periodEnd)}` : sub.status === "trialing" ? `Trial ends ${date(sub.periodEnd)}` : `Renews ${date(sub.periodEnd)}`) : plan.effective.source === "override" ? "Set by the KREO team" : "Upgrade for higher limits and more features."}</span>
+            <button className="btn sm subtle" type="button" onClick={() => (sub || plan.effective.source === "override" ? go("workspace", { set: "billing" }) : go("pricing"))}>{sub || plan.effective.source === "override" ? "Billing" : "See plans"}</button>
+          </div>
+        ) : (
         <div className="trial">
           <b>{left ? `Free trial · ${left} day${left === 1 ? "" : "s"} left` : "Free trial ended"}</b>
           <div className="prog"><i style={{ width: ((TRIAL_DAYS - left) / TRIAL_DAYS) * 100 + "%" }} /></div>
           <span>Billing isn’t connected yet, so nothing is charged.</span>
           <button className="btn sm subtle" type="button" onClick={() => go("workspace", { set: "billing" })}>See plans</button>
         </div>
+        )}
       </aside>
     </>
   );
@@ -272,7 +295,7 @@ function Topbar({ tab, onSide, collapsed, onFind }) {
 
 export default function Shell() {
   const hashTab = useHashTab();
-  const { booted, serverOk, ws, creator } = useApp();
+  const { booted, serverOk, ws, creator, go } = useApp();
   const [menu, setMenu] = useState(false); // phone drawer
   const [collapsed, setCollapsed] = useState(readCollapsed); // desktop icons-only
   const [finding, setFinding] = useState(false);
@@ -285,6 +308,14 @@ export default function Shell() {
     window.scrollTo(0, 0);
     setMenu(false);
   }, [tab]);
+
+  // Back from the payment provider's checkout (?billing=return): open the pricing page, which waits
+  // for the provider's confirmation. Arriving here never changes the plan by itself.
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("billing") !== "return") return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    go("pricing", { billingReturn: true });
+  }, [go]);
 
   const toggleSide = useCallback(() => {
     if (window.matchMedia("(max-width: 900px)").matches) return setMenu((m) => !m);
