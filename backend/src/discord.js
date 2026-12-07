@@ -302,6 +302,13 @@ return client;
  */
 export const sharedDiscord = createDiscord();
 export const NO_BOT = "Connect your Discord bot in Settings → Bot & server to continue.";
+/** Why Discord refused a DM, in words a brand can act on. */
+export function dmRefusal(e, who = "This member") {
+  if (e?.code === 50007) return `${who} doesn’t accept DMs from server members.`;
+  // 50278: the bot and the person share no server (a new bot not yet added, or they left).
+  if (e?.code === 50278) return `Your bot isn’t in a server with ${who === "This member" ? "this member" : who}. Add your bot to your Discord server (Settings → Bot & server → Add to Discord), and make sure they’re a member there.`;
+  return null;
+}
 /** What a workspace without its own bot gets: every call fails with NO_BOT (409 no_own_bot). Never a fallback bot. */
 const noBot = createDiscord({ getToken: () => "", missing: NO_BOT });
 

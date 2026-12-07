@@ -24,9 +24,27 @@ const fail = (status, message, code = "bad_request", field) => Object.assign(new
 const now = () => new Date().toISOString();
 const OUTREACH_ID = /^(tt-[a-z0-9._]{2,30}|\d{17,20})$/;
 
+/**
+ * Discord only lets a bot DM people it shares a server with. A newly connected bot that hasn't been added to
+ * the workspace's server can't reach anyone there: say so (and how to fix it) instead of Discord's raw refusal.
+ */
+async function botInServerOrThrow(ns, bot) {
+  const gid = store.get(ns, "workspace/main")?.guildId;
+  if (!gid) throw fail(409, "Pick your Discord server first (Settings → Bot & server).", "no_guild");
+  try {
+    await bot.call("GET", "/guilds/" + gid);
+  } catch (e) {
+    if (e.status !== 403 && e.status !== 404) throw e;
+    const name = (await bot.info()).bot?.name || "Your bot";
+    const server = store.get(ns, "discord/" + gid)?.guildName || "your Discord server";
+    throw fail(409, `${name} isn’t in ${server} yet, so Discord won’t let it DM your creators. Open Settings → Bot & server, press Add to Discord, pick ${server} and Authorize, then press Check again.`, "bot_not_in_server");
+  }
+}
+
 /** Send to a Discord member from the brand's own bot: on their existing thread, or as a first message. */
 async function messageDiscord(ns, user, id, body) {
   const bot = ownBotOrThrow(ns);
+  await botInServerOrThrow(ns, bot);
   const text = String(body?.text || "").trim();
   if (!text) throw fail(400, "Write a message first.", "bad_request", "text");
   const t = store.get(ns, "dms/" + id);

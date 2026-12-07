@@ -1,0 +1,81 @@
+/* app.css part 13/14 (original lines 1111-1190): Creator search: Discord / KREO / TikTok sources, save to list, Euka TikTok Shop DMs. */
+/* ---------- creator search: Discord · KREO · TikTok ---------- */
+.cs-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cs-bar .cs-askrow { flex: 1 1 360px; min-width: 0; }
+.cs-src { display: inline-flex; gap: 2px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-xl); background: var(--color-surface-subtle); flex: none; }
+.cs-src button { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 0; border-radius: calc(var(--radius-xl) - 4px); background: transparent; color: var(--color-text-muted); font: inherit; font-weight: 500; cursor: pointer; }
+.cs-src button svg { width: 17px; height: 17px; }
+.cs-src button:hover { color: var(--color-heading); }
+.cs-src button.on { background: var(--color-surface); color: var(--color-heading); box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
+.cs-src .cs-s-discord.on svg { color: #5865f2; }
+.cs-src .cs-s-kreo.on svg { color: #5b4cf5; }
+.cs-src .cs-s-tiktok.on svg { color: #111; }
+.cs-askrow .btn svg { width: 15px; height: 15px; color: inherit; }
+.cs-info { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: var(--text-small); color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: var(--radius-xl); padding: 10px 12px; margin: 0 0 12px; }
+.cs-info > svg { width: 18px; height: 18px; flex: none; color: var(--color-heading); }
+.cs-info > span { flex: 1 1 260px; }
+.cs-info b { color: var(--color-heading); font-weight: 500; }
+.cs-info.warn { background: #fff7e6; color: #7a4b00; }
+.cs-info.warn b { color: #5c3800; }
+.cs-av { position: relative; overflow: visible; }
+.cs-av img { border-radius: 50%; }
+.cs-from { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; background: var(--color-surface); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--color-surface); }
+.cs-from svg { width: 12px; height: 12px; }
+.cs-from.cs-s-discord { color: #5865f2; }
+.cs-from.cs-s-kreo { color: #5b4cf5; }
+.cs-from.cs-s-tiktok { color: #111; }
+.cs-sub { display: block; font-size: var(--text-small); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-vids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cs-vids a { position: relative; display: block; aspect-ratio: 3 / 4; border-radius: 8px; overflow: hidden; background: var(--color-surface-subtle); }
+.cs-vids img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cs-vids span { position: absolute; left: 4px; bottom: 4px; font-size: 10px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 6px; padding: 1px 5px; }
+.cs-acts .iconbtn { margin-left: auto; }
+.cs-vias { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.cs-vias button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: var(--text-small); cursor: pointer; color: var(--color-text); }
+.cs-vias button svg { width: 15px; height: 15px; }
+.cs-vias button.on { border-color: var(--color-primary); background: var(--color-primary-tint); color: var(--color-heading); }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--color-primary); font: inherit; cursor: pointer; text-decoration: underline; }
+@media (max-width: 640px) {
+  .cs-src { flex: 1 1 100%; width: 100%; max-width: 100%; box-sizing: border-box; }
+  .cs-examples .chip { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; line-height: 1.3; }
+  .cs-src button { flex: 1 1 0; min-width: 0; justify-content: center; gap: 5px; padding: 0 4px; font-size: var(--text-small); }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cs-src .cs-s-tiktok.on svg, :root:not([data-theme="light"]) .cs-from.cs-s-tiktok { color: #fff; }
+  :root:not([data-theme="light"]) .cs-info.warn { background: #3a2a0a; color: #f5d9a6; }
+}
+:root[data-theme="dark"] .cs-src .cs-s-tiktok.on svg, :root[data-theme="dark"] .cs-from.cs-s-tiktok { color: #fff; }
+:root[data-theme="dark"] .cs-info.warn { background: #3a2a0a; color: #f5d9a6; }
+.cs-ask > * { min-width: 0; }
+.cs-ask { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- creator search: select + "Save creators to list" ---------- */
+.cs-rbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 0 0 12px; }
+.cs-count { font-weight: 500; color: var(--color-heading); }
+.cs-picked { font-size: var(--text-small); color: var(--color-text-muted); display: inline-flex; gap: 6px; align-items: center; }
+.cs-addlist { margin-left: auto; }
+.cs-addlist svg { width: 15px; height: 15px; }
+.cs-card { position: relative; }
+.cs-card.picked { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.cs-pick { position: absolute; top: 12px; right: 12px; width: 17px; height: 17px; margin: 0; accent-color: var(--color-primary); cursor: pointer; z-index: 1; }
+.cs-card:has(.cs-pick) .cs-top { padding-right: 26px; }
+.atl { display: grid; gap: 16px; }
+.atl-sub { margin: -4px 0 0; font-size: var(--text-small); }
+.atl .field > span { display: block; margin-bottom: 6px; }
+.req { color: var(--color-primary); font-style: normal; }
+.atl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--radius-xl); background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
+.atl-seg button { height: 38px; border: 0; border-radius: calc(var(--radius-xl) - 4px); background: transparent; font: inherit; font-weight: 500; color: var(--color-text-muted); cursor: pointer; }
+.atl-seg button.on { background: var(--color-surface); color: var(--color-heading); box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
+.atl-seg button:disabled { opacity: .5; cursor: not-allowed; }
+.atl-skip { align-items: flex-start; line-height: 1.4; }
+.atl-limit input[type="range"] { width: 100%; height: 6px; margin: 10px 0 6px; appearance: none; -webkit-appearance: none; border-radius: 999px; background: linear-gradient(to right, var(--color-primary) var(--p, 100%), var(--color-border) var(--p, 100%)); outline: none; }
+.atl-limit input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: 0 1px 4px rgba(16, 24, 40, .25); cursor: pointer; }
+.atl-limit input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); border: 1px solid var(--color-border); box-shadow: 0 1px 4px rgba(16, 24, 40, .25); cursor: pointer; }
+.atl-ticks { display: flex; justify-content: space-between; font-size: var(--text-micro); color: var(--color-text-muted); }
+
+/* ---------- Euka (TikTok Shop DMs) ---------- */
+.euka .h h3 { display: flex; align-items: center; gap: 8px; }
+.euka-mk { width: 22px; height: 22px; border-radius: 6px; background: #8bd450; color: #13240a; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.cs-ttreply { display: flex; gap: 8px; align-items: flex-end; margin: 6px 0 10px; max-width: 640px; }
+.cs-ttreply textarea { flex: 1; min-height: 44px; resize: vertical; }
+

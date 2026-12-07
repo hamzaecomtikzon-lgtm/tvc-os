@@ -4,7 +4,7 @@
  * lets moderators approve drafts with a reaction or a typed reply (now or spaced out), and answers the general chat.
  */
 import { store } from "./store.js";
-import { discord, inWorkspace, memberRow } from "./discord.js";
+import { discord, dmRefusal, inWorkspace, memberRow } from "./discord.js";
 import { botReady } from "./brandBots.js";
 import { ai } from "./ai.js";
 import { ymd } from "./dates.js";
@@ -309,7 +309,7 @@ export async function startOnboarding(ns, g, member) {
     if (!ob.questions.length) thread.status = "done";
   } catch (e) {
     thread.status = "closed";
-    thread.error = e.code === 50007 ? "This member doesn’t accept DMs from server members." : e.message;
+    thread.error = dmRefusal(e) || e.message;
   }
   store.set(ns, "dms/" + member.id, thread);
 }

@@ -1,0 +1,84 @@
+/* app.css part 1/14 (original lines 1-83): Design tokens on .kreo (colours, type, radii, shadows, motion). */
+/* Design tokens of the Kreo app (same values as the prototype). */
+.kreo {
+  color-scheme: light;
+  /* Kreo look: Stageshow's neutral structure (warm canvas, white surfaces, hairline rings, soft layered shadows)
+     with one Kreo accent. Everything below is a token; components never use literals. */
+  --color-background: #f6f5f4;          /* canvas, Stageshow --ss-canvas */
+  --color-page: #ffffff;                /* marketing pages */
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f3f2;      /* hover rows, wells */
+  --color-well: #efeeec;                /* segmented tracks, quiet pills */
+  --color-fill: #ebeae8;
+  --color-text: #3d3d41;
+  --color-heading: #1d1d1f;
+  --color-text-muted: #77767c;
+  --color-text-subtle: #a3a2a7;
+  --color-border: rgba(0, 0, 0, 0.07);
+  --color-border-strong: rgba(0, 0, 0, 0.12);
+  --color-primary: #c8336d;
+  --color-primary-hover: #b52b61;
+  --color-primary-foreground: #ffffff;
+  --color-primary-tint: rgba(200, 51, 109, 0.09);
+  --color-primary-text: #a62458;
+  --color-accent: #4a4a50;              /* neutral emphasis: one accent only */
+  --color-accent-tint: #f1f0ee;
+  --color-accent-tint-hover: #e9e8e6;
+  --color-success: #22a855;
+  --color-success-text: #15803d;
+  --color-success-tint: rgba(34, 197, 94, 0.13);
+  --color-danger: #ef4444;
+  --color-danger-text: #b91c1c;
+  --color-danger-tint: rgba(239, 68, 68, 0.1);
+  --color-surface-inverse: #1d1d1f;
+  --color-surface-inverse-foreground: #ffffff;
+  --color-surface-inverse-muted: #a9a8ad;
+  --color-overlay: rgba(24, 24, 27, 0.26);
+  --color-chart-1: #c8336d;
+  --color-chart-2: #b4b3b8;
+  --color-chart-3: #d9d8dc;
+  --color-cursor-fill: #000000;
+  --color-cursor-edge: #ffffff;
+  /* named avatars take their own color (Stageshow craft rule) */
+  --av-1-bg: #fde7ef; --av-1-fg: #a62458;
+  --av-2-bg: #e3f0ff; --av-2-fg: #1f5fbf;
+  --av-3-bg: #e2f6ea; --av-3-fg: #1d7a44;
+  --av-4-bg: #fff1dc; --av-4-fg: #a15c07;
+  --av-5-bg: #efe9fe; --av-5-fg: #5b3fb8;
+  --av-6-bg: #e0f5f5; --av-6-fg: #11706f;
+  /* Discord previews keep Discord's dark look so they match what will post */
+  --color-discord-bg: #313338;
+  --color-discord-side: #2b2d31;
+  --color-discord-rail: #1e1f22;
+  --color-discord-hover: #3a3c42;
+  --color-discord-text: #dbdee1;
+  --color-discord-muted: #949ba4;
+  --color-discord-head: #f2f3f5;
+  --color-discord-mention: #c9cdfb;
+  --color-discord-mention-bg: rgba(88, 101, 242, 0.3);
+  --color-discord-tag: #5865f2;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --text-display: 62px; --text-h2: 40px; --text-h3: 30px; --text-h4: 24px; --text-h5: 17px;
+  --text-body-lg: 18px; --text-body: 15px; --text-body-sm: 14.5px; --text-caption: 14px; --text-small: 13px; --text-micro: 12px; --text-overline: 11px;
+
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 8px; --radius-xl: 10px; --radius-2xl: 12px; --radius-card: 14px; --radius-3xl: 18px; --radius-full: 9999px;
+  --shadow-ring: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-window: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.05);
+  --shadow-lift: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 12px 28px -6px rgba(50, 50, 93, 0.22), 0 6px 12px -6px rgba(0, 0, 0, 0.12);
+  --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.1), 0 12px 32px rgba(0, 0, 0, 0.08);
+  --shadow-hero: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 30px 60px -12px rgba(50, 50, 93, 0.25), 0 18px 36px -18px rgba(0, 0, 0, 0.3);
+  --shadow-satellite: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 14px 32px -8px rgba(50, 50, 93, 0.3), 0 4px 10px -4px rgba(0, 0, 0, 0.14);
+  --shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(166, 36, 88, 0.6), 0 2px 3px rgba(200, 51, 109, 0.14), 0 6px 14px -5px rgba(200, 51, 109, 0.5);
+  --shadow-thumb: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.12);
+  --shadow-2xl: var(--shadow-float);
+  --shadow-dialog: var(--shadow-float);
+  --blur-locked: 8px;
+  --container-page: 1160px;
+  --duration-fast: 150ms; --duration-base: 220ms; --duration-slow: 600ms;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

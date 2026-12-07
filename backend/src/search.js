@@ -18,7 +18,7 @@
  *   POST /api/creator-search/<id>/message     { text } → reach out (owners, admins, moderators)
  */
 import { store, sql } from "./store.js";
-import { discord, DiscordError } from "./discord.js";
+import { discord, dmRefusal } from "./discord.js";
 import { ai } from "./ai.js";
 import * as audit from "./audit.js";
 import { LEVELS } from "./levels.js";
@@ -254,7 +254,7 @@ async function message(ns, user, id, body) {
       log(`Messaged ${c.discordName} from the brand bot (found in KREO creator search)`);
       return { ok: true, outreach: o, result: `Sent from your bot to ${c.discordName}. Replies show up in Onboarding & DMs.` };
     } catch (e) {
-      const error = e instanceof DiscordError && e.code === 50007 ? `${c.discordName} doesn’t accept DMs from server members.` : "Discord refused the message: " + e.message;
+      const error = dmRefusal(e, c.discordName) || "Discord refused the message: " + e.message;
       const o = saveOutreach(ns, c, { status: "failed", via: "brand", text, by, at: now(), error }, { what: "Couldn’t deliver: " + error });
       return { ok: false, outreach: o, result: error };
     }

@@ -16,7 +16,7 @@
  *   POST /api/creator-search/tiktok/<handle>/message { text, name, avatar, level }
  */
 import { store, sql } from "./store.js";
-import { discord, DiscordError } from "./discord.js";
+import { discord, dmRefusal } from "./discord.js";
 import * as audit from "./audit.js";
 import { crmFor, cruvaKeyFor } from "./crm.js";
 import { withCruvaMcp } from "./cruvaMcp.js";
@@ -135,7 +135,7 @@ export async function messageMember(ns, user, id, body, bot = discord) {
     audit.log(ns, audit.actorOf(user), { category: "creators", action: "creators.outreach", label: c.tiktok ? "@" + c.tiktok : m.name, summary: `Messaged ${m.name} from the brand bot (found in Discord search)` });
     return { ok: true, outreach: o, result: `Sent from your bot to ${m.name}. Replies show up in Onboarding & DMs.` };
   } catch (e) {
-    const error = e instanceof DiscordError && e.code === 50007 ? `${m.name} doesn’t accept DMs from server members.` : "Discord refused the message: " + e.message;
+    const error = dmRefusal(e, m.name) || "Discord refused the message: " + e.message;
     const o = saveOutreach(ns, c, { status: "failed", via: "brand", source: "discord", text, by: user.name, at: now(), error }, { what: "Couldn’t deliver: " + error });
     return { ok: false, outreach: o, result: error };
   }
