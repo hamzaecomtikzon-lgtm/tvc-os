@@ -32,8 +32,8 @@ export async function aiRoute({ req, res, p, m, user, ns, needAdmin }) {
 
   // The colors generated cards use, read automatically from the uploaded company picture.
   if (p === "/api/brand" && m === "GET") {
-    const { detected, source } = brandInfo(store.get(ns, "workspace/main") || {});
-    return send(res, 200, { detected, source, default: { primary: DEFAULT_THEME.green, secondary: DEFAULT_THEME.red } });
+    const { detected, manual, source } = brandInfo(store.get(ns, "workspace/main") || {});
+    return send(res, 200, { detected, manual, source, default: { primary: DEFAULT_THEME.green, secondary: DEFAULT_THEME.red } });
   }
   // The colors a logo would give the cards, before it's saved (the Workspace preview).
   if (p === "/api/brand/preview" && m === "POST") {

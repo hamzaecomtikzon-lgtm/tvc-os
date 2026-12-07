@@ -108,9 +108,20 @@ export function themeFrom({ primary, secondary }, logo = "", logoAspect = 1) {
 
 const cache = new Map(); // logo → colors, so a logo is only read once
 
+const HEX = /^#[0-9A-F]{6}$/i;
+/** Colors picked by hand in Settings → Workspace (`ws.brand.colors`), each optional: `{ primary?, secondary? }` or null. */
+export function manualColors(b = {}) {
+  const c = b?.colors || {};
+  const out = {};
+  if (HEX.test(c.primary || "")) out.primary = c.primary.toUpperCase();
+  if (HEX.test(c.secondary || "")) out.secondary = c.secondary.toUpperCase();
+  return out.primary || out.secondary ? out : null;
+}
+
 /**
- * The workspace's company logo and the colors read from it. Fully automatic: nothing is picked by hand.
+ * The workspace's company logo and the colors read from it automatically.
  * Only the company logo (`ws.brand.logo`, Settings → Workspace) counts; the bot's picture is just its Discord avatar.
+ * Colors picked by hand (`manual`) take precedence over the logo's, one color at a time.
  */
 export function brandInfo(ws = {}) {
   const b = ws.brand || {};
@@ -122,11 +133,18 @@ export function brandInfo(ws = {}) {
     cache.set(logo, colorsFromLogo(logo));
   }
   const detected = (logo && cache.get(logo)) || null;
-  return { logo, logoAspect, detected, source: detected ? "logo" : logo ? "no_colors" : "no_logo" };
+  const manual = manualColors(b);
+  // What the cards use: hand-picked colors first, then the logo's, then the default palette.
+  // Each color falls back on its own, so changing one keeps the other as it was.
+  const colors = manual ? {
+    primary: manual.primary || detected?.primary || DEFAULT_THEME.green,
+    secondary: manual.secondary || (detected ? detected.secondary : DEFAULT_THEME.red),
+  } : detected;
+  return { logo, logoAspect, detected, manual, colors, source: detected ? "logo" : logo ? "no_colors" : "no_logo" };
 }
 
-/** The theme for a workspace document: the company logo's colors, or the default palette when there is no usable logo. */
+/** The theme for a workspace document: hand-picked or logo colors, or the default palette when there are none. */
 export function brandTheme(ws = {}) {
-  const { logo, logoAspect, detected } = brandInfo(ws);
-  return detected ? themeFrom(detected, logo, logoAspect) : { ...DEFAULT_THEME, logo, logoAspect };
+  const { logo, logoAspect, colors } = brandInfo(ws);
+  return colors ? themeFrom(colors, logo, logoAspect) : { ...DEFAULT_THEME, logo, logoAspect };
 }
