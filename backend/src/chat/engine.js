@@ -166,7 +166,7 @@ async function think(row) {
     const out = await ai.chatDecision({
       system: systemPrompt({
         brand: owner?.brand || g.guildName, server: g.guildName, botName: cfg.botName || g.botName || "Bot", tone: cfg.tone || "", s,
-        channels: (g.channels || []).filter((c) => c.id !== s.flagChannel && c.id !== cfg.modChannel).slice(0, 30).map((c) => "#" + c.name).join(", "),
+        channels: (g.channels || []).filter((c) => c.id !== s.flagChannel && c.id !== cfg.modChannel).slice(0, 30).map((c) => `#${c.name} = <#${c.id}>`).join(", "),
       }),
       user: userPrompt({ channel: g.channels?.find((c) => c.id === row.channel_id)?.name || "general", context, triggers }),
       schema: SCHEMA,
