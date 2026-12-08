@@ -42,13 +42,13 @@ const hostsIn = (t) => linksIn(t).map((u) => { try { return new URL(/^https?:/i.
 /* ---------- 1. every message in the chat channel ---------- */
 
 /** A gateway message as a stored row. Mentions become readable names; the text is capped. */
-function rowOf(d, meId, botName) {
+function rowOf(d, meId, botName, roleNames) {
   const names = new Map((d.mentions || []).map((u) => [u.id, u.global_name || u.username]));
   const ref = d.referenced_message;
   return {
     id: d.id, channel: d.channel_id, authorId: d.author.id, username: d.author.username,
     author: d.member?.nick || d.author.global_name || d.author.username,
-    text: String(d.content || "").replace(/<@!?(\d+)>/g, (_, id) => "@" + (id === meId ? botName : names.get(id) || "member")).slice(0, 800),
+    text: String(d.content || "").replace(/<@!?(\d+)>/g, (_, id) => "@" + (id === meId ? botName : names.get(id) || "member")).replace(/<@&(\d+)>/g, (_, id) => "@" + (roleNames?.[id] || "role")).slice(0, 800),
     replyTo: ref?.id || d.message_reference?.message_id || null,
     replyName: ref?.author ? (ref.author.id === meId ? "you (the bot)" : ref.author.global_name || ref.author.username) : null,
     at: Math.min(Date.now(), Date.parse(d.timestamp) || Date.now()),
@@ -64,13 +64,16 @@ export async function onMessage(ns, g, d) {
   const meId = (await discord.info()).bot?.id;
   if (!meId) return;
   const botName = cfgOf(ns, g.guildId).botName || g.botName || "Bot";
-  const row = rowOf(d, meId, botName);
+  const row = rowOf(d, meId, botName, g.roleNames);
 
   // Bots and webhooks (this bot included) are context only: they can never trigger a reply, so no bot-to-bot loops.
   if (d.author.bot || d.webhook_id) return void chatDb.addMessage(ns, { ...row, who: d.author.id === meId ? 2 : 1, kind: "talk" });
 
   const ref = d.referenced_message;
-  const toBot = (d.mentions || []).some((u) => u.id === meId) || ref?.author?.id === meId;
+  // "@Bot" typed as the bot's own role (same name in Discord's picker) is still a message for the bot.
+  const same = (a, b) => !!a && String(a).toLowerCase() === String(b || "").toLowerCase();
+  const botRole = (id) => (g.botRoleId ? id === g.botRoleId : same(g.roleNames?.[id], g.botName) || same(g.roleNames?.[id], botName));
+  const toBot = (d.mentions || []).some((u) => u.id === meId) || ref?.author?.id === meId || (d.mention_roles || []).some(botRole);
   const kind = kindOf({
     text: d.content, toBot,
     replyToHuman: !!ref?.author && ref.author.id !== meId,

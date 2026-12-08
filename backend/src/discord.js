@@ -134,6 +134,8 @@ const client = {
           return { id: c.id, name: c.name, category: cats.get(c.parent_id)?.name || "", canPost: Boolean(p & PERM.VIEW && p & PERM.SEND) };
         }),
       roleNames: Object.fromEntries(g.roles.filter((r) => r.id !== g.id).map((r) => [r.id, r.name])),
+      // The bot's own (managed) role: members often pick it instead of the bot when they type "@".
+      botRoleId: g.roles.find((r) => r.managed && r.tags?.bot_id === bot.id)?.id || "",
       roles: g.roles.filter((r) => r.id !== g.id && !r.managed).sort((a, b) => b.position - a.position).map((r) => r.name),
       canManageChannels: Boolean(base & PERM.MANAGE_CHANNELS),
       canManageRoles: Boolean(base & PERM.MANAGE_ROLES),

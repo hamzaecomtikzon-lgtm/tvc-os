@@ -11,6 +11,16 @@ const ACK = /^(ok(ay)?|k+|kk|lo+l+|lmao+|lmfao+|haha+|hehe+|ty|thx|thanks?( you)
 const HELLO = /^(hi+|hey+|hello+|yo+|sup|hiya|heya)[\s.!]*$/i;
 const QUESTION = /^(who|what|whats|what's|when|where|why|how|can|could|does|do|did|is|are|will|would|should|anyone|anybody|any1|has anyone|is there|are there)\b/i;
 const HELP = /\b(help|stuck|confused|not working|doesn.?t work|isn.?t working|how to|how do i|need (a |some )?(hand|help|info|advice)|where (do|can|should) i|can (someone|anyone|somebody)|any (tips|advice|idea)|issue with|problem with|what happened to|haven.?t (got|received|gotten))\b/i;
+// Asking without a question mark or a leading question word ("hi im new how does this work thanks").
+const LOOSE = /\b(how (do|does|can|should|to)|(i'?m|i am) new|new here|(can'?t|cannot|can ?not|don'?t|do not) (find|see|get|access|have|know|understand)|no option|not showing|doesn.?t (show|appear|let me))\b/i;
+/*
+ * Spanish, matched on text with accents removed. Creators often write without "¿?" or accents
+ * ("hola soy nueva como funciona esto gracias"), so the question has to be recognised from its words.
+ * This only decides whether the model gets to look: the model still chooses whether a reply is wanted.
+ */
+const ACK_ES = /^(hola+|holi+|buenas|buen dia|buenos dias|buenas (tardes|noches)|(muchas |mil )?gracias|vale|si+|claro|listo|perfecto|genial|excelente|de nada|igual|ja(ja)+|je(je)+|felicidades|que bien|ok gracias)[\s.!]*$/;
+const ASK_ES = /\b(como|cuando|donde|cual(es)?|quien(es)?|por ?que|para que|que (hago|es|son|significa|debo|tengo|pasa|paso|necesito)|alguien|puedo|puede[ns]?|podria[ns]?|se puede|saben?|ayuda(r|me|n|rme)?|ayudenme|necesito|no (me |se|nos |les? )?(sale|aparece|deja|funciona|llega|llego|carga|permite|muestra|abre)|no (puedo|se|entiendo|encuentro|tengo|veo|logro)|problemas?|dudas?|pregunta|error|soy nuev[oa])\b/;
+const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const HARD = /\b(how (do|does|can|should|would)|why|explain|difference between|step by step|steps|strategy|walk me through|best way|what should i|compare)\b/i;
 
 const URL_RE = /\bhttps?:\/\/[^\s<>()]+|\b(?:discord\.gg|discord(?:app)?\.com\/invite|t\.me|wa\.me|chat\.whatsapp\.com|bit\.ly|tinyurl\.com|cutt\.ly|rb\.gy|is\.gd|goo\.su|shorturl\.at)\/[^\s<>()]+/gi;
@@ -82,11 +92,12 @@ export function kindOf(m, { mode = "questions", botName = "" } = {}) {
   const name = String(botName || "").trim();
   const named = name.length >= 3 && new RegExp(`(^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\p{L}\\p{N}]|$)`, "iu").test(text);
   if (m.toBot || named) return "addressed";
-  if (!bare(text) || ACK.test(text) || HELLO.test(text)) return "noise";
+  const plain = fold(text);
+  if (!bare(text) || ACK.test(text) || HELLO.test(text) || ACK_ES.test(plain)) return "noise";
   // Two members talking to each other: the bot stays out of it.
   if (m.replyToHuman || m.mentionsOthers) return "talk";
   if (mode === "mentions") return "talk";
-  const asks = text.includes("?") || QUESTION.test(text) || HELP.test(text);
+  const asks = /[?¿]/.test(text) || QUESTION.test(text) || HELP.test(text) || LOOSE.test(text) || ASK_ES.test(plain);
   if (asks) return "candidate";
   return mode === "all" && words(text) >= 4 ? "candidate" : "talk";
 }

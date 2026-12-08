@@ -38,7 +38,7 @@ const discordServer = await listen(async (req, res) => {
   if (p === "/users/@me") return out(200, { id: bot.id, username: bot.name, bot: true });
   if (p === "/oauth2/applications/@me" || p === "/applications/@me") return out(200, { id: bot.id, flags: (1 << 15) | (1 << 19) });
   if (p === "/users/@me/guilds") return out(200, [{ id: bot.guild.id, name: bot.guild.name }]);
-  if (p === "/guilds/" + bot.guild.id) return out(200, { id: bot.guild.id, name: bot.guild.name, owner_id: "1", roles: [{ id: bot.guild.id, name: "@everyone", permissions: "3072", position: 0 }, { id: "700000000000000001", name: "Mods", permissions: "0", position: 1 }] });
+  if (p === "/guilds/" + bot.guild.id) return out(200, { id: bot.guild.id, name: bot.guild.name, owner_id: "1", roles: [{ id: bot.guild.id, name: "@everyone", permissions: "3072", position: 0 }, { id: "700000000000000001", name: "Mods", permissions: "0", position: 1 }, { id: "700000000000000099", name: bot.name, permissions: "0", position: 2, managed: true, tags: { bot_id: bot.id } }] });
   if (p === `/guilds/${bot.guild.id}/channels`) return out(200, bot.guild.channels.map((c, i) => ({ ...c, type: 0, position: i })));
   if (p === `/guilds/${bot.guild.id}/members/${bot.id}`) return out(200, { user: { id: bot.id }, roles: [], nick: null });
   if (p.startsWith(`/guilds/${bot.guild.id}/members`)) return out(200, []);
@@ -143,7 +143,7 @@ function message(w, author, content, opts = {}) {
     id: opts.id || id(), guild_id: w.guild.id, channel_id: opts.channel || w.chat, content, timestamp: new Date().toISOString(),
     author: { ...author, ...(opts.bot ? { bot: true } : {}) }, member: { nick: null, roles: opts.roles || [] },
     mentions: [...(opts.mention ? [{ id: w.botId, username: "kira", bot: true }] : []), ...(opts.mentions || [])],
-    mention_everyone: !!opts.everyone,
+    mention_everyone: !!opts.everyone, mention_roles: opts.roleMentions || [],
     ...(opts.ref ? { referenced_message: { id: opts.ref.id, author: opts.ref.author, timestamp: opts.ref.timestamp }, message_reference: { message_id: opts.ref.id } } : {}),
   };
 }
@@ -539,6 +539,56 @@ test("workspaces are isolated: flags, replies and decisions never cross", async 
   assert.match(dc.callbacks.at(-1).data.content, /no longer exists/);
   assert.equal(query("SELECT status FROM chat_flags WHERE id = ?", aOpen.id)[0].status, "open");
   assert.ok(ai.calls.length > calls);
+});
+
+let S;
+const BOT_ROLE = "700000000000000099";
+test("Spanish without punctuation: the exact live messages reach the AI and are answered", async () => {
+  S = await makeWorkspace(PORT);
+  await sleep(5200); // the bot learns about a newly set-up server within five seconds
+  for (const text of ["Hola soy nueva como funciona esto gracias", "Buenos dias no me sale la opción para pedir productos"]) {
+    const sent = inChat(S).length, calls = ai.calls.length;
+    const q = await say(PORT, S, member("Lucia"), text);
+    const reply = await until(() => inChat(S)[sent], 5000, "a reply to: " + text);
+    assert.equal(reply.content, "answer for " + q.id);
+    assert.equal(ai.calls.length, calls + 1);
+    assert.ok(ai.calls.at(-1).lines.some((l) => l.text === text), "the model sees the original Spanish text");
+    assert.match(ai.calls.at(-1).system, /language the member wrote in/);
+    await settled(S);
+    await sleep(2000); // past the cooldown between uninvited replies (scaled)
+  }
+});
+
+test("Spanish with a direct mention, and with the bot's role picked instead of the bot", async () => {
+  const text = "Buenos dias no me sale la opción para pedir productos";
+  let sent = inChat(S).length;
+  const ana = member("Ana");
+  await say(PORT, S, ana, `<@${S.botId}> ${text}`, { mention: true });
+  await until(() => inChat(S)[sent], 5000, "a reply to the mention");
+  assert.equal(query("SELECT addressed FROM chat_pending WHERE ns = ? AND author_id = ?", S.ns, ana.id)[0].addressed, 1);
+  await settled(S);
+
+  // Low confidence would silence an uninvited reply; a message aimed at the bot is still answered.
+  ai.handler = (c) => ({ ...defaultAi(c), confidence: 30 });
+  sent = inChat(S).length;
+  const eva = member("Eva");
+  await say(PORT, S, eva, `<@&${BOT_ROLE}> Hola soy nueva como funciona esto gracias`, { roleMentions: [BOT_ROLE] });
+  await until(() => inChat(S)[sent], 5000, "a reply to the role mention");
+  assert.equal(query("SELECT addressed FROM chat_pending WHERE ns = ? AND author_id = ?", S.ns, eva.id)[0].addressed, 1);
+  assert.ok(ai.calls.at(-1).lines.some((l) => l.text === "@Kira Hola soy nueva como funciona esto gracias"), "the role mention reads as the bot's name");
+  ai.handler = null;
+  await settled(S);
+});
+
+test("Spanish small talk and thanks still never reach the AI; unpunctuated English asks do", async () => {
+  await sleep(2000);
+  const calls = ai.calls.length, sent = inChat(S).length;
+  for (const t of ["gracias", "Hola!", "jajaja", "buenos días", "ya subi mi video de hoy"]) await say(PORT, S, member("Rosa"), t);
+  await sleep(900);
+  assert.equal(ai.calls.length, calls, "no AI call for greetings, thanks or chatter");
+  await say(PORT, S, member("Tom"), "hi im new how does this work thanks");
+  await until(() => inChat(S)[sent], 5000, "a reply to the unpunctuated English question");
+  await settled(S);
 });
 
 test("restart: a reply that was waiting survives a backend restart and is sent exactly once", async () => {
