@@ -97,7 +97,13 @@ function onGuildMessage(d) {
       doc.replyTimes.push(Math.max(1, Math.round((Date.parse(d.timestamp) - Date.parse(ref.timestamp)) / 1000)));
     }
   });
-  if (d.channel_id === cfgOf(ns, d.guild_id).modChannel) return modReply(ns, g, d).catch((e) => console.error("[approvals]", e.message));
+  if (d.channel_id === cfgOf(ns, d.guild_id).modChannel) {
+    // The approvals channel can double as the Moderator Chat for flagged messages. A reply to a flag alert is an
+    // instruction for the chat manager; so is a mention of the bot when no draft is waiting for review here.
+    const ref = d.message_reference?.message_id;
+    if ((ref && chat.isFlagAlert(ns, d.channel_id, ref)) || (!ref && !reviewable(ns, g.guildId).length)) return chat.onMessage(ns, g, d).catch((e) => console.error("[chat manager]", e.message));
+    return modReply(ns, g, d).catch((e) => console.error("[approvals]", e.message));
+  }
   return chat.onMessage(ns, g, d).catch((e) => console.error("[chat manager]", e.message));
 }
 

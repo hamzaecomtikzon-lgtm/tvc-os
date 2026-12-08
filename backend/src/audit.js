@@ -64,7 +64,7 @@ export const ACTIONS = {
   "billing.demo": "Demo billing", "billing.verify": "Verified payments", "billing.plans": "Changed plans", "billing.reconcile": "Reconciled billing",
   "billing.override": "Plan override", "billing.override_clear": "Removed plan override",
   "flag.raise": "Flagged message", "flag.approved": "Approved flagged reply", "flag.edited": "Edited flagged reply", "flag.rejected": "Rejected flagged reply",
-  "flag.dismissed": "Dismissed flag", "flag.denied": "Blocked moderator action",
+  "flag.dismissed": "Dismissed flag", "flag.denied": "Blocked moderator action", "flag.drafted": "AI drafted a flagged reply", "knowledge.saved": "Saved brand information", "training.added": "Added AI training", "training.approved": "Approved AI training", "training.edited": "Edited AI training", "training.disabled": "Disabled AI training", "training.rejected": "Rejected AI training", "training.suggested": "Reopened AI training", "training.reverted": "Reverted AI training", "training.removed": "Removed AI training", "training.denied": "Blocked AI training change",
   "bot.own_connect": "Connected own bot", "bot.own_disconnect": "Back to shared bot", "bot.activate": "Activated brand bot",
 };
 export const actionLabel = (code) => ACTIONS[code] || String(code).split(".").pop().replace(/_/g, " ");

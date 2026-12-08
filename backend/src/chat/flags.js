@@ -22,6 +22,8 @@ const STATUS = { approve: "approved", edit: "edited", reject: "rejected", dismis
 /** Categories where the same text from the same person within a few minutes is one alert, not many. */
 const FLOODS = new Set(["spam", "scam", "suspicious_link", "promotion"]);
 const quote = (t, n) => quietText(String(t || "").slice(0, n)).split("\n").map((l) => "> " + l).join("\n");
+/** Text that reads as an instruction to the AI ("tell him…", "make it shorter"), not as a message for the creator. */
+const INSTRUCTION = /^\W*(please \s*)?((tell|ask|remind|inform|let) (him|her|them|the creator|this creator|the user)\b|(reply|respond|answer)( to (him|her|them))? in [a-z]+\b|make (it|this|the (response|reply|message)) (shorter|longer|friendlier|simpler)|(don'?t|do not) (mention|say|tell)\b|explain (to (him|her|them)|that)\b|(dile|digale|diles|preguntale|explicale) )/i;
 const urlOf = (f) => `https://discord.com/channels/${f.guild_id}/${f.channel_id}/${f.message_id}`;
 
 /** Tell open dashboards that the flag list changed (a tiny document; the flags themselves are fetched). */
@@ -53,22 +55,24 @@ function alertText(f) {
     f.action_hint ? `**Recommended action:** ${quietText(f.action_hint)}` : "",
     f.suggestion ? `**${f.auto_sent ? "The bot replied" : "Suggested reply"}:**\n${quote(f.suggestion, 900)}` : "",
   ];
-  if (f.status === "open" || f.status === "deciding") lines.push(f.auto_sent ? "_Sent without approval because human approval is off for low-risk flags._" : "_Nothing was deleted and nobody was warned: what happens next is your call._");
+  if (f.status === "open" || f.status === "deciding") lines.push(f.auto_sent ? "_Sent without approval because human approval is off for low-risk flags._" : "_Nothing was deleted and nobody was warned: what happens next is your call. To have me write the reply, use Discord’s Reply on this alert and tell me what to say (for example “tell her to request another sample”): I draft it, you approve it._");
   else lines.push(`**${DONE[f.status] || f.status}** by ${quietText(f.decided_by || "a moderator")}${f.decided_via === "dashboard" ? " (in the dashboard)" : ""}${f.response_text && f.status !== "approved" ? `\n${quote(f.response_text, 900)}` : ""}`);
   return lines.filter(Boolean).join("\n").slice(0, 1990);
 }
 
 function buttons(f) {
+  // A moderator rewrote the AI's suggestion: offer to keep the correction as an example (teach.js, still needs approval).
+  if (f.status === "edited" && f.suggestion && f.response_text && f.suggestion !== f.response_text) return [{ type: 1, components: [{ type: 2, style: 2, label: "Teach the AI this correction", custom_id: `kt:learn:${f.id}` }] }];
   if (f.status !== "open") return [];
   const b = (action, label, style) => ({ type: 2, style, label, custom_id: `kf:${action}:${f.id}` });
   const row = f.auto_sent ? [b("dismiss", "Mark as reviewed", 2)]
-    : f.suggestion ? [b("approve", "Approve & send", 3), b("edit", "Edit & send", 1), b("reject", "Reject response", 2), b("dismiss", "Dismiss flag", 2)]
-    : [b("edit", "Write a response", 1), b("dismiss", "Dismiss flag", 2)];
+    : f.suggestion ? [b("approve", "Approve & send", 3), b("edit", "Edit & send", 1), b("instruct", "Tell the AI", 2), b("reject", "Reject response", 2), b("dismiss", "Dismiss flag", 2)]
+    : [b("edit", "Write a response", 1), b("instruct", "Tell the AI", 2), b("dismiss", "Dismiss flag", 2)];
   return [{ type: 1, components: row }];
 }
 
 /** Bring the alert in Discord up to date with the flag (after a decision, or once the bot's reply went out). */
-async function refreshAlert(ns, id) {
+export async function refreshAlert(ns, id) {
   const f = chatDb.flag(ns, id);
   if (!f?.mod_message_id) return;
   await discord.edit(f.mod_channel_id, f.mod_message_id, { content: alertText(f), components: buttons(f), allowed_mentions: { parse: [] } }).catch(() => null);
@@ -135,6 +139,8 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
   } else if (action === "edit") {
     body = String(text || "").trim().slice(0, 1900);
     if (!body) throw fail(400, "Write the response first.", "empty", "text");
+    // "Edit & send" posts the text exactly as written. An instruction for the AI belongs in "Tell the AI".
+    if (INSTRUCTION.test(body)) throw fail(400, "That reads like an instruction, and “Edit & send” posts your text word for word. Use “Tell the AI” to have a reply drafted from it, or write the exact message for the creator.", "looks_like_instruction", "text");
   }
   // "[products]", "[amount]": a moderator has to fill these in before anything is posted.
   if (body && hasPlaceholder(body)) throw fail(400, action === "approve" ? "The suggested response has a placeholder that needs filling in. Use “Edit & send” to complete it." : "The response still has a placeholder (like [amount]). Fill it in before sending.", "placeholder", "text");
@@ -161,6 +167,8 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
     details: { risk: f.risk, category: f.category, userId: f.user_id, messageUrl: urlOf(f), reason: f.reason, ...(body ? { response: body.slice(0, 600) } : {}) },
     ...(via === "dashboard" ? {} : { platform: "Discord" }),
   });
+  // The AI's draft was rewritten or thrown out: counted on the topic, so repeated corrections surface as a suggestion.
+  if (f.topic && f.suggestion && (status === "rejected" || (status === "edited" && body !== f.suggestion))) chatDb.topicCorrected(ns, f.guild_id, f.topic);
   await refreshAlert(ns, f.id);
   signal(ns, f.guild_id);
   return flagView(chatDb.flag(ns, f.id));

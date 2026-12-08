@@ -19,7 +19,13 @@ const LOOSE = /\b(how (do|does|can|should|to)|(i'?m|i am) new|new here|(can'?t|c
  * This only decides whether the model gets to look: the model still chooses whether a reply is wanted.
  */
 const ACK_ES = /^(hola+|holi+|buenas|buen dia|buenos dias|buenas (tardes|noches)|(muchas |mil )?gracias|vale|si+|claro|listo|perfecto|genial|excelente|de nada|igual|ja(ja)+|je(je)+|felicidades|que bien|ok gracias)[\s.!]*$/;
-const ASK_ES = /\b(como|cuando|donde|cual(es)?|quien(es)?|por ?que|para que|que (hago|es|son|significa|debo|tengo|pasa|paso|necesito)|alguien|puedo|puede[ns]?|podria[ns]?|se puede|saben?|ayuda(r|me|n|rme)?|ayudenme|necesito|no (me |se|nos |les? )?(sale|aparece|deja|funciona|llega|llego|carga|permite|muestra|abre)|no (puedo|se|entiendo|encuentro|tengo|veo|logro)|problemas?|dudas?|pregunta|error|soy nuev[oa])\b/;
+const ASK_ES = /\b(como|cuando|donde|cual(es)?|quien(es)?|por ?que|para que|que (hago|es|son|significa|debo|tengo|pasa|paso|necesito)|alguien|hay|puedo|puede[ns]?|podria[ns]?|se puede|saben?|ayuda(r|me|n|rme)?|ayudenme|necesito|no (me |se|nos |les? )?(sale|aparece|deja|funciona|llega|llego|carga|permite|muestra|abre)|no (puedo|se|entiendo|encuentro|tengo|veo|logro)|problemas?|dudas?|pregunta|error|soy nuev[oa])\b/;
+/*
+ * Trouble stated without asking: "my videos aren't making sales", "my sample hasn't arrived", "no consigo ventas".
+ * A creator saying this wants help. The model still decides whether a reply is useful.
+ */
+const STRUGGLE = /\b(struggl(e|es|ing)|(is|are|am|was|were)(n.?t| not) (making|getting|selling|converting|working|showing|growing|arriving|performing)|not (making|getting) (any |many )?(sales|views|orders|commissions?|traction)|(hasn.?t|haven.?t|has not|have not|didn.?t|never|still not|still hasn.?t) (arrived|come|shipped|shown up|received|got|gotten|been (approved|paid|delivered|shipped))|(no|zero|0|barely any) (sales|views|orders|commissions?)|(nobody|no ?one) (is |ever )?(buy|watch|click|purchas|view|see)\w*|doing (it |this |something )?wrong|(don.?t|do not|dont) know (what|how|why|where)|not sure (what|how|why|where)|(can.?t|cannot) (figure|seem to|get (any|my)))\b/i;
+const STRUGGLE_ES = /\b(no (estoy |esta[ns]? )?(vend[a-z]+|conv[a-z]+|generando|consigo|logro|recibo|genero|hago|llegando|funcionando)|no (tengo|consigo|logro|hago|genero) (ningun[a]? |nada de )?(ventas?|vistas|views|visitas|pedidos|comision(es)?)|(sin|cero|0) (ventas|vistas|views|pedidos)|nadie (me )?(compra|ve|mira|esta comprando|hace clic)|(todavia|aun) no (me )?(llega|ha llegado|llego|han enviado|recibo)|no (me )?ha(n)? (llegado|enviado|pagado)|que (hago|estoy haciendo) mal|me cuesta|batallando|estoy (perdid[oa]|atascad[oa]))\b/;
 const fold = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const HARD = /\b(how (do|does|can|should|would)|why|explain|difference between|step by step|steps|strategy|walk me through|best way|what should i|compare)\b/i;
 
@@ -97,7 +103,7 @@ export function kindOf(m, { mode = "questions", botName = "" } = {}) {
   // Two members talking to each other: the bot stays out of it.
   if (m.replyToHuman || m.mentionsOthers) return "talk";
   if (mode === "mentions") return "talk";
-  const asks = /[?¿]/.test(text) || QUESTION.test(text) || HELP.test(text) || LOOSE.test(text) || ASK_ES.test(plain);
+  const asks = /[?¿]/.test(text) || QUESTION.test(text) || HELP.test(text) || LOOSE.test(text) || STRUGGLE.test(text) || ASK_ES.test(plain) || STRUGGLE_ES.test(plain);
   if (asks) return "candidate";
   // "open": nobody asked anything, but in proactive mode the bot may join in. Only this kind is held back by the cooldown.
   return mode === "all" && words(text) >= 4 ? "open" : "talk";

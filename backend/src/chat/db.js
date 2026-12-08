@@ -7,6 +7,9 @@
  *   chat_pending   replies the bot is waiting to give. One open row per channel; workers claim a row by changing
  *                  its status in a single UPDATE, so a restart or a second instance never answers twice.
  *   chat_flags     messages sent to the moderators, their decision and who made it. One flag per message.
+ *   chat_training  what each workspace taught its AI: instructions, knowledge, examples (training.js).
+ *   chat_topics    counters of what the community asks about and what went unanswered (learn.js). No names, no messages.
+ *   chat_usage     AI tokens per day and purpose, so the cost of each feature can be seen.
  */
 import { sql, store } from "../store.js";
 
@@ -18,6 +21,7 @@ sql.exec(`
     PRIMARY KEY (ns, message_id)
   );
   CREATE INDEX IF NOT EXISTS chat_messages_ch ON chat_messages (ns, channel_id, at);
+  CREATE INDEX IF NOT EXISTS chat_messages_kind ON chat_messages (kind, at);
 
   CREATE TABLE IF NOT EXISTS chat_pending (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ns TEXT NOT NULL, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
@@ -42,6 +46,29 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS chat_flags_ns ON chat_flags (ns, guild_id, status, id);
 `);
 
+sql.exec(`
+  CREATE TABLE IF NOT EXISTS chat_training (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ns TEXT NOT NULL, guild_id TEXT NOT NULL,
+    type TEXT NOT NULL, status TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'always',
+    title TEXT NOT NULL, body TEXT NOT NULL, data TEXT, keywords TEXT, topic TEXT, source TEXT NOT NULL,
+    starts_at TEXT, expires_at TEXT, created_by TEXT, approved_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revisions TEXT
+  );
+  CREATE INDEX IF NOT EXISTS chat_training_ns ON chat_training (ns, guild_id, status);
+  CREATE TABLE IF NOT EXISTS chat_topics (
+    ns TEXT NOT NULL, guild_id TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL,
+    asked INTEGER NOT NULL DEFAULT 0, unanswered INTEGER NOT NULL DEFAULT 0, escalated INTEGER NOT NULL DEFAULT 0, corrected INTEGER NOT NULL DEFAULT 0,
+    noted INTEGER NOT NULL DEFAULT 0, missing TEXT, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL,
+    PRIMARY KEY (ns, guild_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS chat_usage (
+    ns TEXT NOT NULL, day TEXT NOT NULL, purpose TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0,
+    input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (ns, day, purpose)
+  );
+`);
+// Added after the first release: the topic a flagged message was about (for learning from corrections).
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN topic TEXT"); } catch { /* already there */ }
+
 const OPEN = "('waiting', 'thinking', 'typing', 'sending')";
 const q = {
   addMsg: sql.prepare("INSERT OR IGNORE INTO chat_messages (ns, message_id, channel_id, author_id, author_name, username, who, content, reply_to, reply_name, kind, signals, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
@@ -50,6 +77,9 @@ const q = {
   msg: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND message_id = ?"),
   recent: sql.prepare("SELECT * FROM (SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND at >= ? ORDER BY at DESC, message_id DESC LIMIT ?) ORDER BY at, message_id"),
   since: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND at > ? ORDER BY at, message_id"),
+  talkChannels: sql.prepare("SELECT DISTINCT ns, channel_id FROM chat_messages WHERE who = 0 AND kind = 'talk' AND at >= ?"),
+  talk: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND who = 0 AND kind = 'talk' AND at >= ? ORDER BY at, message_id"),
+  setKind: sql.prepare("UPDATE chat_messages SET kind = ? WHERE ns = ? AND message_id = ? AND kind = ?"),
   repeats: sql.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE ns = ? AND channel_id = ? AND author_id = ? AND content = ? AND at >= ?"),
   pruneMsg: sql.prepare("DELETE FROM chat_messages WHERE at < ?"),
 
@@ -78,6 +108,8 @@ const q = {
   addFlag: sql.prepare(`INSERT OR IGNORE INTO chat_flags (ns, guild_id, channel_id, channel_name, message_id, user_id, username, display_name, content, context, category, risk, reason, suggestion, action_hint, source, auto_sent, dedupe, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   flag: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND id = ?"),
+  flagByAlert: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND mod_channel_id = ? AND mod_message_id = ?"),
+  flagSuggest: sql.prepare("UPDATE chat_flags SET suggestion = ? WHERE ns = ? AND id = ? AND status = 'open' AND auto_sent = 0"),
   flagByMsg: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?"),
   flagTwin: sql.prepare("SELECT id FROM chat_flags WHERE ns = ? AND dedupe = ? AND status = 'open' AND created_at >= ? LIMIT 1"),
   flagPosted: sql.prepare("UPDATE chat_flags SET mod_channel_id = ?, mod_message_id = ? WHERE ns = ? AND id = ?"),
@@ -90,7 +122,23 @@ const q = {
   flagsClosed: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status NOT IN ('open', 'deciding') ORDER BY decided_at DESC LIMIT 100"),
   flagsCount: sql.prepare("SELECT COUNT(*) AS n FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding')"),
   pruneFlags: sql.prepare("DELETE FROM chat_flags WHERE status NOT IN ('open', 'deciding') AND created_at < ?"),
-  wipe: ["chat_messages", "chat_pending", "chat_flags"].map((t) => sql.prepare(`DELETE FROM ${t} WHERE ns = ?`)),
+  usage: sql.prepare(`INSERT INTO chat_usage (ns, day, purpose, calls, input, output, cache_read, cache_write) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+    ON CONFLICT (ns, day, purpose) DO UPDATE SET calls = calls + 1, input = input + excluded.input, output = output + excluded.output, cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write`),
+  usageSince: sql.prepare("SELECT purpose, SUM(calls) AS calls, SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cacheRead, SUM(cache_write) AS cacheWrite FROM chat_usage WHERE ns = ? AND day >= ? GROUP BY purpose ORDER BY purpose"),
+  usageToday: sql.prepare("SELECT COALESCE(SUM(calls), 0) AS n FROM chat_usage WHERE ns = ? AND day = ? AND purpose = ?"),
+  flagTopic: sql.prepare("UPDATE chat_flags SET topic = ? WHERE ns = ? AND id = ?"),
+  topicBump: sql.prepare(`INSERT INTO chat_topics (ns, guild_id, key, label, asked, unanswered, escalated, missing, first_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (ns, guild_id, key) DO UPDATE SET asked = asked + excluded.asked, unanswered = unanswered + excluded.unanswered, escalated = escalated + excluded.escalated,
+      missing = COALESCE(excluded.missing, missing), last_at = excluded.last_at`),
+  topicHas: sql.prepare("SELECT 1 FROM chat_topics WHERE ns = ? AND guild_id = ? AND key = ?"),
+  topicCount: sql.prepare("SELECT COUNT(*) AS n FROM chat_topics WHERE ns = ? AND guild_id = ?"),
+  topicCorrected: sql.prepare("UPDATE chat_topics SET corrected = corrected + 1, last_at = ? WHERE ns = ? AND guild_id = ? AND key = ?"),
+  topicNoted: sql.prepare("UPDATE chat_topics SET noted = unanswered + escalated + corrected WHERE ns = ? AND guild_id = ? AND key = ?"),
+  topics: sql.prepare("SELECT key, label, asked, unanswered, escalated, corrected, noted, missing, last_at FROM chat_topics WHERE ns = ? AND guild_id = ? AND last_at >= ? ORDER BY (unanswered + escalated + corrected) DESC, asked DESC LIMIT 40"),
+  topicLabels: sql.prepare("SELECT label FROM chat_topics WHERE ns = ? AND guild_id = ? ORDER BY last_at DESC LIMIT 30"),
+  learnable: sql.prepare("SELECT ns, guild_id FROM chat_topics WHERE unanswered + escalated + corrected - noted >= 3 GROUP BY ns, guild_id"),
+  topicPrune: sql.prepare("DELETE FROM chat_topics WHERE last_at < ?"),
+  wipe: ["chat_messages", "chat_pending", "chat_flags", "chat_training", "chat_topics", "chat_usage"].map((t) => sql.prepare(`DELETE FROM ${t} WHERE ns = ?`)),
 };
 
 export const chatDb = {
@@ -105,7 +153,42 @@ export const chatDb = {
   /** The channel's latest messages (oldest first), no older than `since`. */
   recent: (ns, channel, since, limit = 20) => q.recent.all(ns, channel, since, limit),
   since: (ns, channel, at) => q.since.all(ns, channel, at),
+  /** Channels with member messages the quick filter let go (for the periodic review). */
+  talkChannels: (since) => q.talkChannels.all(since),
+  talk: (ns, channel, since) => q.talk.all(ns, channel, since),
+  /** Move a message from one kind to another. False when it was not of kind `from` any more (another instance got there first). */
+  setKind: (ns, id, from, to) => q.setKind.run(to, ns, id, from).changes === 1,
   repeats: (ns, channel, authorId, text, since) => q.repeats.get(ns, channel, authorId, text, since).n,
+
+  /* ---------- AI usage ---------- */
+  /** Count one model call. `u` is the API's usage object. Never throws. */
+  addUsage(ns, purpose, u) {
+    try {
+      if (ns) q.usage.run(ns, new Date().toISOString().slice(0, 10), purpose, u?.input_tokens || 0, u?.output_tokens || 0, u?.cache_read_input_tokens || 0, u?.cache_creation_input_tokens || 0);
+    } catch { /* counting must never break a reply */ }
+  },
+  usageSince: (ns, day) => q.usageSince.all(ns, day),
+  usageToday: (ns, purpose) => q.usageToday.get(ns, new Date().toISOString().slice(0, 10), purpose).n,
+  /**
+   * Count one question on a topic. Only a label and numbers are kept. A workspace holds at most 200 topics:
+   * past that, new labels are ignored until old ones age out (90 days).
+   */
+  bumpTopic(ns, gid, label, { unanswered = false, escalated = false, missing = "" } = {}) {
+    const key = String(label).replace(/\s+/g, "-").slice(0, 40);
+    if (!key) return null;
+    if (!q.topicHas.get(ns, gid, key) && q.topicCount.get(ns, gid).n >= 200) return null;
+    const now = Date.now();
+    q.topicBump.run(ns, gid, key, String(label).slice(0, 40), 1, unanswered ? 1 : 0, escalated ? 1 : 0, missing ? String(missing).slice(0, 200) : null, now, now);
+    return key;
+  },
+  topicCorrected: (ns, gid, key) => q.topicCorrected.run(Date.now(), ns, gid, key),
+  topicNoted: (ns, gid, key) => q.topicNoted.run(ns, gid, key),
+  topicLabels: (ns, gid) => q.topicLabels.all(ns, gid).map((r) => r.label),
+  topics: (ns, gid, since = Date.now() - 30 * 864e5) => q.topics.all(ns, gid, since),
+  /** Workspaces with a topic that has piled up enough open questions for a suggestion. */
+  learnable: () => q.learnable.all(),
+  pruneTopics: (now) => q.topicPrune.run(now - 90 * 864e5),
+  flagTopic: (ns, id, topic) => q.flagTopic.run(topic, ns, id),
 
   /* ---------- pending replies ---------- */
   open: (ns, channel) => q.open.get(ns, channel) || null,
@@ -151,6 +234,10 @@ export const chatDb = {
     return r.changes === 1 ? q.flag.get(ns, Number(r.lastInsertRowid)) : null;
   },
   flag: (ns, id) => q.flag.get(ns, id) || null,
+  /** The flag whose alert in the Moderator Chat is this message. */
+  flagByAlert: (ns, channel, messageId) => q.flagByAlert.get(ns, channel, messageId) || null,
+  /** A new draft reply for an open flag (from a moderator's instruction to the AI). */
+  flagSuggest: (ns, id, text) => q.flagSuggest.run(text, ns, id).changes === 1,
   flagByMessage: (ns, messageId) => q.flagByMsg.get(ns, messageId) || null,
   flagPosted: (ns, id, channel, message) => q.flagPosted.run(channel, message, ns, id),
   flagClaim: (ns, id, by) => q.flagClaim.run(by, new Date().toISOString(), ns, id).changes === 1,

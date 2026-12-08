@@ -31,11 +31,24 @@ export function Flags() {
     api("GET", "/chat/flags").then(setData).catch(() => {});
   };
 
+  /** An instruction for the AI: it drafts the reply, which still has to be approved. Returns the new draft, or null. */
+  const instruct = async (flag, text) => {
+    try {
+      const res = await api("POST", "/chat/flags/" + flag.id, { action: "instruct", text });
+      toast("Draft updated. Nothing is sent until you approve");
+      api("GET", "/chat/flags").then(setData).catch(() => {});
+      return res.flag.suggestion;
+    } catch (e) {
+      toast(e.message);
+      return null;
+    }
+  };
+
   if (error && !data) return <div className="tile"><p className="err" role="alert">{error}</p></div>;
   if (!data) return <div className="tile"><Skel n={3} /></div>;
   return (
     <>
-      {data.open.length ? data.open.map((f) => <Flag key={f.id} f={f} canEdit={canEdit} decide={decide} />) : (
+      {data.open.length ? data.open.map((f) => <Flag key={f.id} f={f} canEdit={canEdit} decide={decide} instruct={instruct} />) : (
         <div className="tile"><Empty title="Nothing flagged">Messages the chat manager isn’t sure about, and anything that looks like spam, a scam or harassment, wait here for a moderator. The bot never deletes messages or bans anyone.</Empty></div>
       )}
       {data.history.length > 0 && (
@@ -54,8 +67,17 @@ export function Flags() {
   );
 }
 
-function Flag({ f, canEdit, decide }) {
+function Flag({ f, canEdit, decide, instruct }) {
   const [text, setText] = useState(f.suggestion);
+  const [ask, setAsk] = useState("");
+  // A new draft from the AI (asked for here or in Discord) replaces what is in the box.
+  useEffect(() => { setText(f.suggestion); }, [f.suggestion]);
+  const draft = async () => {
+    setBusy("instruct");
+    const next = await instruct(f, ask);
+    if (next != null) { setText(next); setAsk(""); }
+    setBusy("");
+  };
   const [busy, setBusy] = useState("");
   const [label, cls] = RISK[f.risk] || RISK.medium;
   const edited = text.trim() !== f.suggestion.trim();
@@ -92,9 +114,14 @@ function Flag({ f, canEdit, decide }) {
           <>
             <label className="field">{f.suggestion ? "Suggested reply" : "Reply (optional)"}
               <textarea className="input" value={text} disabled={!canEdit} placeholder="Write what the bot should reply to this member, or leave empty and dismiss." onChange={(e) => setText(e.target.value)} />
-              <small>Posted by the bot as a reply to the flagged message. Nothing is sent until you approve.</small>
+              <small>Posted by the bot exactly as written, as a reply to the flagged message. Nothing is sent until you approve.</small>
+            </label>
+            <label className="field">Or tell the AI what to say
+              <input className="input" value={ask} disabled={!canEdit || !!busy} placeholder="Tell her to request another sample. Reply in Spanish." onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ask.trim()) draft(); }} />
+              <small>An instruction is never posted. The AI writes a draft above for you to check.</small>
             </label>
             <div className="acts">
+              {ask.trim() && <button className="btn" type="button" disabled={!canEdit || !!busy} onClick={draft}>{busy === "instruct" ? "Drafting…" : "Draft with AI"}</button>}
               <button className="btn primary" type="button" disabled={!canEdit || !!busy || !text.trim()} onClick={() => run(edited ? "edit" : "approve")}><Ico name="check" />{busy === "approve" || busy === "edit" ? "Sending…" : edited ? "Edit & send" : "Approve & send"}</button>
               {f.suggestion && <button className="btn" type="button" disabled={!canEdit || !!busy} onClick={() => run("reject")}>Reject response</button>}
               <button className="btn ghost" type="button" disabled={!canEdit || !!busy} onClick={() => run("dismiss")}>Dismiss flag</button>

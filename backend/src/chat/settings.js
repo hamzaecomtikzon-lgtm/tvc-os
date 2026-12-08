@@ -4,6 +4,7 @@
  * Nothing here is trusted from the browser: the bot only ever reads settings through chatSettings().
  */
 import { autosOf, cfgOf } from "../jobs/shared.js";
+import { store } from "../store.js";
 
 export const LEVELS = ["low", "balanced", "high"];
 export const PERSONALITIES = {
@@ -20,6 +21,8 @@ const DEFAULTS = {
   escalate: "refunds, missing commission, payment, complaints, legal, medical claims",
   personality: "friendly", frequency: "balanced", delayMin: 5, delayMax: 60,
   detect: true, modSensitivity: "balanced", approval: true, modChat: "", modRole: "",
+  // The periodic second look at messages the quick filter skipped: off until the workspace switches it on.
+  review: false, reviewEvery: 5, reviewBudget: 60,
 };
 
 /** How often the bot may join in without being asked, per "Response frequency". */
@@ -52,6 +55,8 @@ export function normalize(raw = {}) {
     detect: s.detect !== false, modSensitivity, approval: s.approval !== false,
     modChat: /^\d{5,25}$/.test(s.modChat || "") ? s.modChat : "",
     modRole: /^\d{5,25}$/.test(s.modRole || "") ? s.modRole : "",
+    // At most one review call per channel every `reviewEvery` minutes, and `reviewBudget` calls a day.
+    review: s.review === true, reviewEvery: Math.round(num(s.reviewEvery, 2, 8, DEFAULTS.reviewEvery)), reviewBudget: Math.round(num(s.reviewBudget, 1, 500, DEFAULTS.reviewBudget)),
     pace: FREQUENCY[frequency],
     minRisk: MIN_RISK[modSensitivity],
     // How sure the bot must be before joining a conversation nobody invited it into.
@@ -63,7 +68,12 @@ export function normalize(raw = {}) {
 export function chatSettings(ns, gid) {
   const s = normalize(autosOf(ns, gid).general_chat);
   // Flags go to the Moderator Chat picked for general chat, or else the approvals channel the workspace already has.
-  return { ...s, flagChannel: s.modChat || cfgOf(ns, gid).modChannel || "" };
+  // Information a server manager saved from a moderator's instruction counts as brand knowledge until it expires.
+  const now = Date.now();
+  // Notes saved before AI Training existed. They all carry an end date (90 days at most) and are not created any more.
+  const notes = (store.get(ns, "chatnotes/" + gid)?.items || []).filter((n) => n.status === "active" && n.until && Date.parse(n.until) > now);
+  const knowledge = notes.length ? [s.knowledge, "Confirmed by the team (each valid until its date):", ...notes.map((n) => `- ${n.text} (until ${n.until.slice(0, 10)})`)].filter(Boolean).join("\n") : s.knowledge;
+  return { ...s, knowledge, flagChannel: s.modChat || cfgOf(ns, gid).modChannel || "" };
 }
 
 /* ---------- response delays ---------- */

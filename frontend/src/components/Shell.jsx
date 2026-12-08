@@ -24,10 +24,11 @@ import AuditLogs from "../pages/AuditLogs.jsx";
 import KreoBot from "../pages/KreoBot.jsx";
 import CreatorSearch from "../pages/CreatorSearch.jsx";
 import Pricing from "../pages/Pricing.jsx";
+import Training from "../pages/Training.jsx";
 import { api } from "../services/api.js";
 import SetupOverlay from "../pages/SetupOverlay.jsx";
 
-const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "automation-builder": Builder, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch, pricing: Pricing };
+const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "ai-training": Training, "automation-builder": Builder, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch, pricing: Pricing };
 const TRIAL_DAYS = 14;
 
 /** Sidebar sections. `show` hides an item from people who can't use it. */
@@ -35,7 +36,7 @@ const NAV = [
   { items: [["dashboard", "Dashboard", "home"]] },
   { label: "Insights", items: [["analytics", "Analytics", "chart"]] },
   { label: "Creators", items: [["creator-search", "Creator search", "search"], ["onboarding", "Onboarding & DMs", "chat"]] },
-  { label: "Community", items: [["approvals", "Approvals", "check"], ["automations", "Automations", "bolt"], ["content", "Content", "play"]] },
+  { label: "Community", items: [["approvals", "Approvals", "check"], ["automations", "Automations", "bolt"], ["ai-training", "AI Training", "chat"], ["content", "Content", "play"]] },
   { label: "Workspace", items: [["workspace", "Settings", "gear"], ["audit-logs", "Audit logs", "shield", (a) => a.isAdmin]] },
   { label: "Platform", items: [["kreo-bot", "KREO bot", "server", (a) => a.conn.platformAdmin]] },
 ];
@@ -55,6 +56,7 @@ const PAGE_HELP = {
   "creator-search": "Search three places from one bar: Discord (people in your server), KREO (creators who joined KREO) and TikTok (every creator on TikTok Shop, through Cruva). Ask in plain words (“skincare creators with 10k+ followers”), save anyone to a shortlist and message them: from your bot, through KREO, or as a TikTok Shop DM.",
   onboarding: "The welcome DM new members get, the questions it asks, and every DM conversation with creators. Unread replies are marked.",
   approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”. Flagged messages are chat messages the AI sent to your moderators: approve, edit or reject its suggested reply.",
+  "ai-training": "Teach your AI community manager in plain language: how to behave, what it should know, and examples of good replies. Suggestions from moderators and from the AI’s own observations wait for an owner or admin. Use “Test the AI” to see what it would do with a message before anyone in Discord does.",
   automations: "Turn the bot’s automations on, pick their channels and times, or build your own.",
   "automation-builder": "Describe a custom automation in plain words and the AI builder sets it up.",
   content: "Content ideas and videos from your creators.",

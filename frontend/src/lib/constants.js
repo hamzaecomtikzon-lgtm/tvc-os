@@ -11,6 +11,7 @@ export const TABS = {
   content: "Content",
   workspace: "Settings",
   "audit-logs": "Audit logs",
+  "ai-training": "AI Training",
   "kreo-bot": "KREO bot",
   "creator-search": "Creator search",
   pricing: "Plans & pricing",
@@ -38,7 +39,7 @@ export const AUTOS = [
     what: "An AI community manager for your general chat: answers when it’s useful, stays quiet when it isn’t, and sends anything risky to your moderators.", hint: ["general-chat", "general"],
     defaults: {
       replyTo: "questions", dailyCap: 300, escalate: "refunds, missing commission, payment, complaints, legal, medical claims", voice: "", knowledge: "",
-      personality: "friendly", frequency: "balanced", delayMin: 5, delayMax: 60, detect: true, modSensitivity: "balanced", approval: true, modChat: "", modRole: "",
+      personality: "friendly", frequency: "balanced", delayMin: 5, delayMax: 60, detect: true, modSensitivity: "balanced", approval: true, modChat: "", modRole: "", review: false, reviewEvery: 5, reviewBudget: 60,
     },
   },
   {

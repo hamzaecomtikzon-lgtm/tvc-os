@@ -5,6 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { currentWorkspace } from "./discord.js";
 import { bump } from "./billing/usage.js";
+import { chatDb } from "./chat/db.js";
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 // The general chat manager makes many small calls; a faster model can be set just for it.
@@ -79,17 +80,20 @@ export const ai = {
    * The prompts and the answer's shape come from chat/prompt.js, which also checks the answer.
    * Returns the parsed object, or null when the model declined.
    */
-  async chatDecision({ system, user, schema }) {
+  async chatDecision({ system, user, schema, purpose = "decision", ns = null, model = CHAT_MODEL, effort = "low" }) {
     client ||= new Anthropic();
     const res = await create({
-      model: CHAT_MODEL,
+      model,
       max_tokens: 2000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "low", format: { type: "json_schema", schema } },
-      system,
+      output_config: { effort, format: { type: "json_schema", schema } },
+      // The system prompt is the same for every call of a workspace until its settings or training change, so it is
+      // cached; what changes per call (messages, retrieved knowledge) goes in the user turn, after the cached part.
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: user }],
     });
+    chatDb.addUsage(ns || currentWorkspace(), purpose, res.usage);
     if (res.stop_reason === "refusal") return null;
     return JSON.parse(res.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
   },

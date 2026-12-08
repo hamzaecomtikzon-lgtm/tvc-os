@@ -44,6 +44,17 @@ export function ChatFields({ s, set }) {
         </div>
         <small>The bot waits a random time in this range before answering, shows “typing…”, and answers several messages in a row together. Quick answers use the short end, detailed ones the long end.</small>
       </div>
+      <div className="trow" style={{ border: 0, padding: 0 }}><div><b>Second look at skipped messages</b><span>{s.review ? "Every few minutes the AI re-reads messages its quick filter skipped (in one batch) and answers the ones that really needed help. Short lines, emoji and member-to-member replies are never sent for review." : "Off: only questions, requests for help, mentions and phrases from your AI Training reach the AI. Turn on to catch needs worded in ways the quick filter doesn’t recognise. Uses extra AI calls."}</span></div><Sw checked={s.review === true} label="Second look at skipped messages" onChange={(review) => set({ review })} /></div>
+      {s.review === true && <div className="field">Review pace
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="muted">every</span>
+          <select className="input" style={{ width: 110 }} aria-label="Minutes between reviews" value={s.reviewEvery || 5} onChange={(e) => set({ reviewEvery: Number(e.target.value) })}>{[2, 3, 5, 8].map((n) => <option key={n} value={n}>{n} minutes</option>)}</select>
+          <span className="muted">at most</span>
+          <input className="input" type="number" min="1" max="500" style={{ width: 90 }} aria-label="Most review calls per day" value={s.reviewBudget ?? 60} onChange={(e) => set({ reviewBudget: num(e.target.value, 60, 1, 500) })} />
+          <span className="muted">AI calls a day</span>
+        </div>
+        <small>A review only runs when there is something worth reading, so quiet hours cost nothing. Actual use is shown under AI Training → History.</small>
+      </div>}
       <label className="field">Most replies per day<input className="input" type="number" min="1" value={s.dailyCap} onChange={(e) => set({ dailyCap: Math.max(1, parseInt(e.target.value, 10) || 300) })} /></label>
 
       <div className="sec-t" style={{ marginBottom: 0 }}>Moderation</div>

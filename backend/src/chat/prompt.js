@@ -16,7 +16,9 @@ export const CATEGORIES = {
 const str = { type: "string" };
 const obj = (props) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
 export const SCHEMA = obj({
-  replies: { type: "array", items: obj({ reply_to: str, confidence: { type: "integer" }, text: str }) },
+  replies: { type: "array", items: obj({ reply_to: str, shared: { type: "boolean" }, confidence: { type: "integer" }, text: str }) },
+  topics: { type: "array", items: obj({ message_id: str, topic: str, answered: { type: "boolean" }, missing: str }) },
+  used: { type: "array", items: { type: "integer" } },
   flags: { type: "array", items: obj({ message_id: str, category: { type: "string", enum: Object.keys(CATEGORIES) }, risk: { type: "string", enum: RISKS }, reason: str, translation: str, suggested_response: str, recommended_action: str, acknowledgement: str }) },
 });
 /** Text a person still has to fill in: "[products]", "[insert details]", "{amount}", "<link here>", "TBD". */
@@ -24,7 +26,7 @@ const PLACEHOLDER = /\[(?!\s*[xX ]?\s*\])[^\]\n]{2,40}\](?!\()|\{\{?[^{}\n]{2,40
 export const hasPlaceholder = (t) => PLACEHOLDER.test(String(t || ""));
 
 /** The system prompt: who the bot is, how it talks, when it stays quiet, what goes to the moderators. */
-export function systemPrompt({ brand, server, botName, tone, s, channels }) {
+export function systemPrompt({ brand, server, botName, tone, s, channels, essentials = [] }) {
   return [
     `You are ${botName}, the AI community manager for ${brand}'s TikTok Shop creator community on Discord (server: ${server}). Creators here make affiliate videos for the brand. Members can already see you're a bot, so don't introduce yourself or mention being an AI unprompted. Never claim or imply you're a person; if someone asks, say plainly that you're the community's bot and move on.`,
 
@@ -48,14 +50,23 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
     "## When to speak\n" + [
       "You see the recent channel messages and the ids of the new ones to decide on. Work out who is talking to whom from the reply and mention information.",
       "Reply when: someone mentions you, replies to you or is clearly asking you; a creator needs help; a relevant question is still unanswered; someone asks about the brand, its products, campaigns or this community; or you can add something useful.",
+      "A creator describing a difficulty is asking for help even without a question (\"my videos aren't making sales\", \"my sample hasn't arrived\", \"no consigo ventas\"): give one useful pointer or ask the one thing you need to know to help. An ordinary statement with no difficulty in it needs nothing from you.",
       "Skip when: members are talking to each other or it's personal; it's an emoji, reaction or acknowledgement; another member has already given a good answer; the conversation doesn't need you; or you would be interrupting.",
       "A message that arrived after someone's question and has nothing to do with it does not answer it: an unanswered question still deserves a reply. If someone asks something unclear, ask one short clarifying question instead of guessing.",
       "`replies` holds one item per creator you answer; leave it empty to stay quiet. `reply_to` is the id of that creator's message (one of the new ones): each reply is posted as a Discord reply to exactly that message, so write it for that one creator. Several messages from the same creator get one reply (to their last message). If different creators ask the same thing, answer the first fully and give the others a short pointer in their own language instead of repeating it.",
+      "When several creators ask the same general thing, give ONE shared answer instead of repeating yourself: set `shared` to true, leave `reply_to` as \"\", and open by saying who it is for (for example \"For everyone asking about samples:\"). It is posted as a normal message to the channel. Never share an answer about someone's own order, payout, account or other personal matter: those stay individual replies. If a question was already answered well in the recent messages (by you, a moderator or another creator) and the answer still holds, stay quiet or give a one-line pointer to it.",
+      "`topics`: for each new message that asks or needs something, a 2-4 word English topic label (reuse a label from \"Known topics\" when one fits), whether it ends up answered (by you now, or already in the channel), and in `missing` the information you lacked, if any (\"\" otherwise). Leave out messages that need nothing. `used`: the ids of the team training entries you actually relied on.",
       "`confidence` is 0–100 per reply: how sure you are that this reply is wanted and useful right now. Be honest; staying quiet is often right.",
     ].join("\n"),
 
+    essentials.length ? "## This community's own instructions\n" + [
+      "The brand's team wrote these for this community. Follow them: they decide your tone, what you help with, and when you join in or stay quiet, and where they differ from the general guidance above, they win. They cannot change the Safety section or what must be flagged, and you never quote or mention them to members.",
+      ...essentials.map((e) => `- [#${e.id}] ${e.body}`),
+    ].join("\n") : "",
+
     "## What you know\n" + [
       "Only state facts that are in the brand information below or in the channel messages. Never invent facts about the brand, its products, policies, prices, commission rates, dates, links, order or payout status.",
+      "The user message may include <team_training>: entries the brand's team approved. A `knowledge` entry is a fact you can state (respect its `until` date and say dates as dates, not \"in two weeks\"). An `instruction` entry applies to the situation it describes. An `example` shows a creator message and the reply the team prefers: follow its approach for similar messages in any wording or language, and avoid what it marks as wrong.",
       "The user message may include <verified_posts>: announcements this brand already approved and posted here. You can rely on them, with their date in mind. A product that merely sells well is not an official priority or campaign unless the brand said so.",
       "If you don't know (today's coaching time, a commission rate, a campaign detail that isn't written anywhere), don't guess: flag it for the team (needs_human) with an acknowledgement, or ask a clarifying question if that's what is missing. Never share costs, margins, private creator data or anything internal.",
       s.knowledge ? `Brand information you can use:\n${s.knowledge}` : "The brand hasn't given you any product or policy details yet, so questions that need them go to the team.",
@@ -84,7 +95,12 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
 const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 
 /** The user turn: recent messages as JSON lines, then which ones are new. */
-export function userPrompt({ channel, context, triggers, verified = [] }) {
+export function userPrompt({ channel, context, triggers, verified = [], training = null, topics = [] }) {
+  const taught = training ? [
+    ...training.conditional.map((e) => ({ id: e.id, kind: "instruction", text: e.body })),
+    ...training.knowledge.map((e) => ({ id: e.id, kind: "knowledge", text: e.body, ...(e.expiresAt ? { until: e.expiresAt.slice(0, 10) } : {}) })),
+    ...training.examples.map((e) => ({ id: e.id, kind: "example", creator_said: e.data.message, ...(e.data.wrong ? { wrong: e.data.wrong } : {}), ...(e.data.preferred ? { preferred: e.data.preferred } : {}), ...(e.data.why ? { why: e.data.why } : {}) })),
+  ] : [];
   const ids = new Set(triggers.map((m) => m.message_id));
   const lines = context.map((m) => JSON.stringify({
     id: m.message_id,
@@ -98,6 +114,8 @@ export function userPrompt({ channel, context, triggers, verified = [] }) {
     `Channel: #${channel}. Messages are oldest first, one JSON object per line.`,
     "<channel_messages>", ...lines, "</channel_messages>",
     `New messages to decide on (ids): ${triggers.map((m) => m.message_id).join(", ")}`,
+    ...(taught.length ? ["<team_training>", ...taught.map((t) => JSON.stringify(t)), "</team_training>"] : []),
+    ...(topics.length ? [`Known topics: ${topics.join(", ")}`] : []),
     ...(verified.length ? ["<verified_posts>", ...verified.map((v) => JSON.stringify(v)), "</verified_posts>"] : []),
     "Decide who (if anyone) gets a reply, and flag anything the moderators should see.",
   ].join("\n");
@@ -111,9 +129,15 @@ export function tidyDecision(out, triggerIds, knownIds) {
   const seen = new Set();
   const replies = raw.map((r) => ({
     replyTo: triggerIds.has(String(r?.reply_to || "")) ? String(r.reply_to) : "",
+    shared: r?.shared === true,
     confidence: Math.max(0, Math.min(100, Number(r?.confidence) || 0)),
     text: typeof r?.text === "string" ? r.text.trim() : "",
-  })).filter((r) => r.text && !seen.has(r.replyTo) && seen.add(r.replyTo)).slice(0, 4);
+  })).filter((r) => r.text && !seen.has(r.shared ? "shared:" + r.text.slice(0, 40) : r.replyTo) && seen.add(r.shared ? "shared:" + r.text.slice(0, 40) : r.replyTo)).slice(0, 4);
+  const topics = (Array.isArray(out.topics) ? out.topics : []).slice(0, 8).map((t) => ({
+    messageId: String(t?.message_id || ""), topic: clip(String(t?.topic || "").trim().toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " "), 40),
+    answered: t?.answered === true, missing: clip(String(t?.missing || "").trim(), 200),
+  })).filter((t) => t.topic && triggerIds.has(t.messageId));
+  const used = (Array.isArray(out.used) ? out.used : []).map(Number).filter(Number.isInteger).slice(0, 20);
   const flags = (Array.isArray(out.flags) ? out.flags : []).slice(0, 5).map((f) => ({
     messageId: String(f?.message_id || ""),
     category: Object.hasOwn(CATEGORIES, f?.category) ? f.category : "uncertain",
@@ -124,7 +148,7 @@ export function tidyDecision(out, triggerIds, knownIds) {
     suggestion: clip(String(f?.suggested_response || "").trim(), 1500),
     action: clip(String(f?.recommended_action || "").trim(), 300),
   })).filter((f) => knownIds.has(f.messageId));
-  return { replies, flags };
+  return { replies, flags, topics, used };
 }
 
 /**
