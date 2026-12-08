@@ -198,14 +198,14 @@ const client = {
    * AI-written text). `nonce` makes a retry of the same send return the first message instead of posting
    * it twice. `components` (buttons) go on the last part.
    */
-  async send(channelId, text, { replyTo, mentions, nonce, components } = {}) {
+  async send(channelId, text, { replyTo, mentions, nonce, components, mustExist = false } = {}) {
     let last = null;
     const parts = chunks(String(text), 2000);
     for (const [i, content] of parts.entries()) {
       last = await call("POST", `/channels/${channelId}/messages`, {
         content,
         allowed_mentions: mentions === "none" ? { parse: [], replied_user: false } : { parse: ["users", "everyone"], replied_user: false },
-        ...(replyTo && !i ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
+        ...(replyTo && !i ? { message_reference: { message_id: replyTo, fail_if_not_exists: mustExist } } : {}),
         ...(nonce ? { nonce: `${nonce}-${i}`.slice(0, 25), enforce_nonce: true } : {}),
         ...(components && i === parts.length - 1 ? { components } : {}),
       });

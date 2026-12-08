@@ -27,7 +27,7 @@ const id = () => String(10n ** 17n + BigInt(++snow)); // BigInt: ids this large 
 
 /* ---------- fake Discord ---------- */
 const BOTS = {}; // token → { id, name, guild: { id, name, channels } }
-const dc = { sent: [], posts: 0, typing: [], edits: [], reactions: [], callbacks: [], followups: [], nonces: new Map() };
+const dc = { sent: [], posts: 0, typing: [], edits: [], reactions: [], callbacks: [], followups: [], nonces: new Map(), deleted: new Set() };
 const discordServer = await listen(async (req, res) => {
   const bot = BOTS[(req.headers.authorization || "").replace(/^Bot /, "")];
   const p = new URL(req.url, "http://x").pathname.replace(/^\/api\/v10/, "");
@@ -44,6 +44,7 @@ const discordServer = await listen(async (req, res) => {
   if (p.startsWith(`/guilds/${bot.guild.id}/members`)) return out(200, []);
   if ((m = /^\/channels\/(\d+)\/messages$/.exec(p)) && req.method === "POST") {
     dc.posts++;
+    if (b.message_reference?.fail_if_not_exists && dc.deleted.has(b.message_reference.message_id)) return out(400, { message: "Invalid Form Body", code: 50035, errors: { message_reference: { _errors: [{ code: "REPLIES_UNKNOWN_MESSAGE" }] } } });
     if (b.nonce && b.enforce_nonce && dc.nonces.has(b.nonce)) return out(200, dc.nonces.get(b.nonce));
     const msg = { id: id(), channel_id: m[1], content: b.content, bot: bot.id, ref: b.message_reference?.message_id || null, mentions: b.allowed_mentions, components: b.components || [], at: Date.now() };
     dc.sent.push(msg);
@@ -70,6 +71,7 @@ const aiServer = await listen(async (req, res) => {
     lines: user.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)),
   };
   ai.calls.push(call);
+  if (ai.failNext) { ai.failNext--; res.writeHead(400, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "fake failure" } })); }
   if (ai.delay) await sleep(ai.delay);
   const decision = (ai.handler || defaultAi)(call);
   res.writeHead(200, { "Content-Type": "application/json" });
@@ -589,6 +591,178 @@ test("Spanish small talk and thanks still never reach the AI; unpunctuated Engli
   await say(PORT, S, member("Tom"), "hi im new how does this work thanks");
   await until(() => inChat(S)[sent], 5000, "a reply to the unpunctuated English question");
   await settled(S);
+});
+
+/* ---------- several creators at once, native replies, escalation ---------- */
+let C;
+const lastUser = () => ai.calls.at(-1).user;
+/** A fake model that answers every new message separately, in that message's language. */
+const perCreator = (extra = () => ({})) => (c) => {
+  const text = (mid) => c.lines.find((l) => l.id === mid)?.text || "";
+  return { replies: c.ids.map((mid) => ({ reply_to: mid, confidence: 90, text: (/hola|como|alguien/i.test(text(mid)) ? "ES " : "EN ") + mid })), flags: [], ...extra(c, text) };
+};
+
+test("two creators, two languages, one after the other: both are answered, each as a reply to their own message", async () => {
+  C = await makeWorkspace(PORT);
+  await sleep(5200);
+  ai.handler = perCreator();
+  const a = member("CreatorA"), b = member("CreatorB");
+  const q0 = await say(PORT, C, a, "Hola como pido muestras");
+  const r0 = await until(() => inChat(C)[0], 5000, "the first reply");
+  assert.equal(r0.ref, q0.id, "a native reply even with nothing in between");
+  await settled(C);
+  // Straight after an uninvited reply (inside the old channel cooldown): A again, and B in Spanish with a mention.
+  const calls = ai.calls.length;
+  const q1 = await say(PORT, C, a, "Is there coaching today?");
+  const q2 = await say(PORT, C, b, `Hola, soy nueva aquí... alguien me puede explicar como funciona esto? <@${C.botId}>`, { mention: true });
+  await until(() => inChat(C).length === 3, 6000, "both replies");
+  const [r1, r2] = [inChat(C).find((m) => m.ref === q1.id), inChat(C).find((m) => m.ref === q2.id)];
+  assert.equal(r1?.content, "EN " + q1.id, "A's question is answered, in English, on A's message");
+  assert.equal(r2?.content, "ES " + q2.id, "B is answered in Spanish, on B's message");
+  assert.deepEqual(r1.mentions, { parse: [], replied_user: false }, "the reply pings nobody");
+  assert.equal(ai.calls.length, calls + 1, "one model call for both");
+  assert.deepEqual(ai.calls.at(-1).lines.filter((l) => l.new).map((l) => l.id), [q1.id, q2.id]);
+  await settled(C);
+});
+
+test("a question the bot can't verify: the member gets a short acknowledgement, the moderators the flag, and others are still answered", async () => {
+  const a = member("Dana"), b = member("Eli");
+  const sent = inChat(C).length, alerts = inMod(C).length, eyes = dc.reactions.length;
+  ai.handler = perCreator((c, text) => {
+    const coach = c.ids.find((mid) => /coaching/i.test(text(mid)));
+    return coach ? {
+      replies: c.ids.filter((mid) => mid !== coach).map((mid) => ({ reply_to: mid, confidence: 90, text: "EN " + mid })),
+      flags: [{ message_id: coach, category: "needs_human", risk: "low", reason: "Asks for today's coaching time, which isn't confirmed anywhere.", translation: "", suggested_response: "", recommended_action: "Post today's coaching time.", acknowledgement: "I don't have today's coaching schedule confirmed yet. I've flagged this for the team." }],
+    } : {};
+  });
+  const q1 = await say(PORT, C, a, "is there coaching today?");
+  const q2 = await say(PORT, C, b, "where do I find the brief?");
+  await until(() => inChat(C).length === sent + 2, 6000, "the acknowledgement and the answer");
+  const ack = inChat(C).find((m) => m.ref === q1.id);
+  assert.match(ack.content, /flagged this for the team/);
+  assert.equal(inChat(C).find((m) => m.ref === q2.id)?.content, "EN " + q2.id, "the flag on one creator doesn't silence the other");
+  assert.equal(inMod(C).length, alerts + 1, "the escalation really exists");
+  assert.equal(dc.reactions.length, eyes, "no bare 👀 when the member was told in words");
+  await settled(C);
+
+  // Suspicious messages are escalated silently, whatever the model put in the acknowledgement.
+  const before = inChat(C).length;
+  ai.handler = (c) => ({ replies: [], flags: [{ message_id: c.ids[0], category: "promotion", risk: "high", reason: "Promotes another program.", translation: "", suggested_response: "", recommended_action: "Review.", acknowledgement: "I've flagged this for the team." }] });
+  await say(PORT, C, member("Shady"), "anyone want to join my other program instead? way better pay");
+  await until(() => inMod(C).length === alerts + 2, 5000, "the alert");
+  await settled(C);
+  assert.equal(inChat(C).length, before, "nothing is said to the suspicious member");
+  ai.handler = null;
+});
+
+test("a creator the bot just answered follows up without a mention or a question; a stranger saying the same is left alone", async () => {
+  ai.handler = perCreator();
+  const zed = member("Zed");
+  let sent = inChat(C).length;
+  await say(PORT, C, zed, "how do I add the product to my showcase?");
+  await until(() => inChat(C)[sent], 5000, "the first answer");
+  await settled(C);
+  const calls = ai.calls.length;
+  await say(PORT, C, member("Stranger"), "and after that we went to the beach");
+  await sleep(700);
+  assert.equal(ai.calls.length, calls, "ordinary chatter from someone else: no AI call");
+  sent = inChat(C).length;
+  const f = await say(PORT, C, zed, "and after that");
+  const r = await until(() => inChat(C)[sent], 5000, "the follow-up answer");
+  assert.equal(r.ref, f.id);
+  assert.ok(ai.calls.at(-1).lines.some((l) => /showcase/.test(l.text)), "with the earlier exchange as context");
+  await settled(C);
+  ai.handler = null;
+});
+
+test("unrelated chatter during the delay doesn't bury an unanswered question", async () => {
+  const sent = inChat(C).length;
+  const q = await say(PORT, C, member("Uma"), "does anyone know when commissions are paid out?");
+  const row = await until(() => query("SELECT * FROM chat_pending WHERE ns = ? AND status = 'typing'", C.ns)[0], 5000, "the reply being typed");
+  const p = member("Pat"), r = member("Rui");
+  const first = await say(PORT, C, p, "just posted my third video today");
+  await until(() => query("SELECT tries FROM chat_pending WHERE id = ?", row.id)[0].tries === 1, 5000, "a second look");
+  await until(() => query("SELECT status FROM chat_pending WHERE id = ?", row.id)[0].status === "typing", 5000, "typing again");
+  await say(PORT, C, r, "nice one, saw it", { ref: first });
+  const reply = await until(() => inChat(C)[sent], 6000, "the answer");
+  assert.equal(reply.ref, q.id, "still answered, on the question itself");
+  await settled(C);
+});
+
+test("placeholders are never published: not by the bot, not on approve, not in a moderator's edit", async () => {
+  const sent = inChat(C).length;
+  ai.handler = (c) => ({ replies: [{ reply_to: c.ids[0], confidence: 95, text: "This week's priority products are [products]." }], flags: [] });
+  await say(PORT, C, member("Vic"), "what products should I push this week?");
+  await until(() => query("SELECT outcome FROM chat_pending WHERE ns = ? ORDER BY id DESC LIMIT 1", C.ns)[0]?.outcome === "the reply had an unfilled placeholder", 5000, "the reply to be held back");
+  assert.equal(inChat(C).length, sent);
+
+  ai.handler = (c) => ({ replies: [], flags: [{ message_id: c.ids[0], category: "needs_human", risk: "medium", reason: "Asks about commission.", translation: "What is the commission on this product?", suggested_response: "La comisión es [amount] 🙌", recommended_action: "Fill in the rate.", acknowledgement: "" }] });
+  const q = await say(PORT, C, member("Wes"), "cual es la comision de este producto");
+  const alert = await until(() => inMod(C).find((m) => /Wes/.test(m.content)), 5000, "the alert");
+  assert.match(alert.content, /In English: “What is the commission on this product\?”/, "moderators get a translation");
+  await settled(C);
+  ai.handler = null;
+  const flag = query("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?", C.ns, q.id)[0];
+  const mod = { ...member("Mona"), permissions: String(1 << 13) };
+  await press(C, flag.id, "approve", mod);
+  await until(() => dc.followups.some((f) => /placeholder/.test(f.content || "")), 4000, "the refusal");
+  assert.equal(inChat(C).length, sent, "nothing posted");
+  const bad = await C.owner.call("POST", "/chat/flags/" + flag.id, { action: "edit", text: "La comisión es [amount]" });
+  assert.equal(bad.status, 400);
+  assert.equal(query("SELECT status FROM chat_flags WHERE id = ?", flag.id)[0].status, "open", "still waiting for a complete answer");
+  const ok = await C.owner.call("POST", "/chat/flags/" + flag.id, { action: "edit", text: "La comisión es del 15% 🙌" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const reply = inChat(C)[sent];
+  assert.equal(reply.content, "La comisión es del 15% 🙌");
+  assert.equal(reply.ref, q.id, "the edited answer is a reply to the creator's own message");
+});
+
+test("the original message was deleted: no stray standalone reply, from the bot or from an approval", async () => {
+  const sent = inChat(C).length;
+  ai.handler = (c) => ({ replies: [], flags: [{ message_id: c.ids[0], category: "needs_human", risk: "medium", reason: "Refund.", translation: "", suggested_response: "The team will sort your refund out.", recommended_action: "Check the order.", acknowledgement: "" }] });
+  const q = await say(PORT, C, member("Xan"), "can someone help with my refund?");
+  await until(() => query("SELECT 1 FROM chat_flags WHERE ns = ? AND message_id = ?", C.ns, q.id)[0], 5000, "the flag");
+  await settled(C);
+  ai.handler = null;
+  const flag = query("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?", C.ns, q.id)[0];
+  dc.deleted.add(q.id); // deleted in Discord; the delete event never reached the backend
+  const res = await C.owner.call("POST", "/chat/flags/" + flag.id, { action: "approve" });
+  assert.equal(res.status, 409, JSON.stringify(res.body));
+  assert.match(res.body.error?.message || res.body.message || JSON.stringify(res.body), /deleted/);
+  assert.equal(inChat(C).length, sent);
+  assert.equal(query("SELECT status FROM chat_flags WHERE id = ?", flag.id)[0].status, "open", "the moderator can still dismiss it");
+
+  const q2 = await say(PORT, C, member("Yuki"), "where is the sample form?");
+  dc.deleted.add(q2.id);
+  await until(() => query("SELECT outcome FROM chat_pending WHERE ns = ? ORDER BY id DESC LIMIT 1", C.ns)[0]?.outcome === "the message was deleted", 6000, "the reply to be dropped");
+  assert.equal(inChat(C).length, sent);
+});
+
+test("verified KREO posts reach the model only when the question is about them", async () => {
+  const doc = { guild: C.guild.id, automation: "viral_hooks", name: "Viral hooks", channel: C.chat, status: "posted", postedAt: new Date().toISOString(), text: "Hook of the week: open with the price reveal before showing the product." };
+  assert.equal((await C.owner.call("PUT", "/docs/drafts/d_hooks1", { doc })).status, 200);
+  const dm = { ...doc, channel: "dm", text: "Private hooks note for one creator: secret-payout-detail" };
+  assert.equal((await C.owner.call("PUT", "/docs/drafts/d_hooks2", { doc: dm })).status, 200);
+  let sent = inChat(C).length;
+  await say(PORT, C, member("Abe"), "what are the hooks this week?");
+  await until(() => inChat(C)[sent], 5000, "the answer");
+  assert.match(lastUser(), /<verified_posts>[\s\S]*price reveal/);
+  assert.doesNotMatch(lastUser(), /secret-payout-detail/, "direct messages are never used");
+  await settled(C);
+  sent = inChat(C).length;
+  await say(PORT, C, member("Bea"), "when do samples usually ship?");
+  await until(() => inChat(C)[sent], 5000, "the answer");
+  assert.doesNotMatch(lastUser(), /verified_posts/, "nothing retrieved for an unrelated question");
+  await settled(C);
+});
+
+test("the AI call fails once: the question is retried, not lost", async () => {
+  const sent = inChat(C).length;
+  ai.failNext = 1;
+  const q = await say(PORT, C, member("Cal"), "how do I change my payout email?");
+  const reply = await until(() => inChat(C)[sent], 8000, "the answer after a retry");
+  assert.equal(reply.ref, q.id);
+  await settled(C);
 });
 
 test("restart: a reply that was waiting survives a backend restart and is sent exactly once", async () => {

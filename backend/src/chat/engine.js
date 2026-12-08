@@ -6,10 +6,11 @@
  *   1. onMessage()  stores it as channel context and sorts it with plain rules (prefilter.js). Noise and members
  *                   talking to each other stop here: no AI call. Conclusive scams and threats are flagged at once.
  *   2. schedule()   a message worth answering opens (or joins) the channel's one pending reply, due after a random
- *                   delay for its tier. Messages that arrive while it waits are answered together.
- *   3. think()      when due, one model call sees the recent conversation and decides: reply, stay quiet, flag.
- *   4. deliver()    "typing…", then the reply, unless the conversation moved on meanwhile: then the bot looks
- *                   once more (someone may have answered already) or lets it go.
+ *                   delay for its tier. Questions are never dropped by the cooldown: that only limits joining in uninvited.
+ *   3. think()      when due, one model call sees the recent conversation and decides per creator: reply, stay quiet,
+ *                   flag. Each creator gets their own reply; a flag only holds back the reply to its own message.
+ *   4. deliver()    "typing…", then each reply as a Discord reply to the exact message it answers. If people spoke
+ *                   meanwhile the bot looks once more (someone may have answered already) before sending.
  *
  * Pending replies live in SQLite (db.js) and are claimed with a single UPDATE, so they survive a restart and two
  * backend instances never send the same reply. All limits (cooldowns, hourly and daily caps) are counted from
@@ -26,9 +27,11 @@ import { SCALE, TIERS, chatSettings, pickDelay, riskRank } from "./settings.js";
 import { kindOf, linksIn, riskOf, tierOf } from "./prefilter.js";
 import { SCHEMA, cleanReply, systemPrompt, tidyDecision, userPrompt } from "./prompt.js";
 import { flagAnswered, raiseFlag } from "./flags.js";
+import { verifiedFor } from "./facts.js";
 
 const WORKER = randomBytes(6).toString("hex"); // this backend instance, for claiming rows
-const TRIGGERS = new Set(["candidate", "addressed", "urgent"]);
+const TRIGGERS = new Set(["candidate", "addressed", "urgent", "open"]);
+const FOLLOW_MS = 5 * 60_000; // a member the bot answered this recently is still talking with it
 /** With human approval off, low and medium flags of these kinds still get the bot's own reply. */
 const SOFT = new Set(["needs_human", "uncertain", "brand_complaint"]);
 const EXPIRE_MS = 10 * 60_000; // a question this old is not answered any more (e.g. after downtime)
@@ -74,11 +77,15 @@ export async function onMessage(ns, g, d) {
   const same = (a, b) => !!a && String(a).toLowerCase() === String(b || "").toLowerCase();
   const botRole = (id) => (g.botRoleId ? id === g.botRoleId : same(g.roleNames?.[id], g.botName) || same(g.roleNames?.[id], botName));
   const toBot = (d.mentions || []).some((u) => u.id === meId) || ref?.author?.id === meId || (d.mention_roles || []).some(botRole);
-  const kind = kindOf({
+  let kind = kindOf({
     text: d.content, toBot,
     replyToHuman: !!ref?.author && ref.author.id !== meId,
     mentionsOthers: (d.mentions || []).some((u) => u.id !== meId),
   }, { mode: s.replyTo, botName });
+
+  // A member the bot just answered who keeps going ("and after that", "where do I find it") is following up, mention or not.
+  const toHuman = (!!ref?.author && ref.author.id !== meId) || (d.mentions || []).some((u) => u.id !== meId);
+  if ((kind === "talk" || kind === "open") && !toHuman && s.replyTo !== "mentions" && chatDb.talkedWith(ns, row.channel, row.authorId, row.at - FOLLOW_MS)) kind = "candidate";
 
   // Moderators (the role picked in the settings) are never scanned.
   const scanned = s.detect && !(s.modRole && (d.member?.roles || []).includes(s.modRole));
@@ -92,7 +99,7 @@ export async function onMessage(ns, g, d) {
   // The rules alone are sure: straight to the moderators, with no reply delay and no AI call.
   if (risk.verdict) return void (await raiseFlag(ns, g, s, chatDb.message(ns, row.id), { ...risk.verdict, source: "rules" }));
   if (!ai.configured() || Date.now() - row.at > STALE_MS) return;
-  if (kind === "addressed" || kind === "candidate" || urgent) schedule(ns, g.guildId, s, row, { addressed: kind === "addressed", urgent });
+  if (TRIGGERS.has(kind) || urgent) schedule(ns, g.guildId, s, row, { addressed: kind === "addressed", urgent, voluntary: kind === "open" });
 }
 
 /** A message was edited: keep the stored context in step. */
@@ -106,7 +113,7 @@ export function onDelete(ns, d) {
 
 /* ---------- 2. open or extend the channel's pending reply ---------- */
 
-function schedule(ns, gid, s, m, { addressed, urgent }) {
+function schedule(ns, gid, s, m, { addressed, urgent, voluntary = false }) {
   const now = Date.now();
   const lead = (delay) => Math.max(0, delay - TYPING_MS);
   const open = chatDb.open(ns, m.channel);
@@ -122,7 +129,8 @@ function schedule(ns, gid, s, m, { addressed, urgent }) {
   // Limits, all before any AI call: a runaway channel, one member hammering the bot, and how often it joins uninvited.
   if (chatDb.createdSince(ns, now - 60_000) >= 30) return;
   if (chatDb.byAuthorSince(ns, m.authorId, now - 10 * 60_000) >= 6) return;
-  if (!addressed && !urgent) {
+  // The cooldown and hourly cap are for joining in uninvited. A question or a request for help is never dropped by them.
+  if (voluntary && !addressed && !urgent) {
     if (now - chatDb.lastUnprompted(ns, m.channel) < s.pace.cooldownMs * SCALE) return;
     if (chatDb.unpromptedSince(ns, m.channel, now - 36e5) >= s.pace.perHour) return;
   }
@@ -140,7 +148,7 @@ function followUp(ns, row, snapshot) {
   const s = chatSettings(ns, row.guild_id);
   if (!s.enabled || s.channel !== row.channel_id) return;
   const m = late[late.length - 1];
-  schedule(ns, row.guild_id, s, { channel: m.channel_id, authorId: m.author_id, text: m.content, at: late[0].at }, { addressed: late.some((x) => x.kind === "addressed"), urgent: late.some((x) => x.kind === "urgent") });
+  schedule(ns, row.guild_id, s, { channel: m.channel_id, authorId: m.author_id, text: m.content, at: late[0].at }, { addressed: late.some((x) => x.kind === "addressed"), urgent: late.some((x) => x.kind === "urgent"), voluntary: late.every((x) => x.kind === "open") });
 }
 
 /* ---------- 3. decide (one model call) ---------- */
@@ -171,48 +179,62 @@ async function think(row) {
         brand: owner?.brand || g.guildName, server: g.guildName, botName: cfg.botName || g.botName || "Bot", tone: cfg.tone || "", s,
         channels: (g.channels || []).filter((c) => c.id !== s.flagChannel && c.id !== cfg.modChannel).slice(0, 30).map((c) => `#${c.name} = <#${c.id}>`).join(", "),
       }),
-      user: userPrompt({ channel: g.channels?.find((c) => c.id === row.channel_id)?.name || "general", context, triggers }),
+      user: userPrompt({ channel: g.channels?.find((c) => c.id === row.channel_id)?.name || "general", context, triggers, verified: verifiedFor(ns, gid, triggers.map((m) => m.content).join(" ")) }),
       schema: SCHEMA,
     });
     dec = tidyDecision(out, new Set(triggers.map((m) => m.message_id)), new Set(context.filter((m) => m.who === 0).map((m) => m.message_id)));
   } catch (e) {
     console.error("[chat manager]", e.message);
+    // A timeout or an API hiccup: one more go a few seconds later, then let it go rather than answer late.
+    if (row.tries < 2 && chatDb.retry(row.id, WORKER, Date.now() + 5000 * SCALE)) return;
     return end("cancelled", "the AI call failed", snapshot);
   }
   if (!dec) return end("done", "the model declined", snapshot);
 
-  // Flags first: they go to the moderators now, whatever happens to the reply.
-  const isTrigger = (id) => triggers.some((m) => m.message_id === id);
-  let blocked = false, auto = null;
+  // Flags first: they go to the moderators now, whatever happens to the replies. A flag only holds back the reply
+  // to its own message: the other creators in this batch are still answered.
+  const trigger = (id) => triggers.find((m) => m.message_id === id);
+  const held = new Set(), out = [];
   for (const f of dec.flags) {
     const m = context.find((x) => x.message_id === f.messageId);
-    const suggestion = f.suggestion || (isTrigger(f.messageId) && dec.action === "reply" ? dec.text : "");
-    const soft = !s.approval && riskRank(f.risk) < riskRank("high") && SOFT.has(f.category) && !!suggestion && isTrigger(f.messageId);
-    const raised = await raiseFlag(ns, g, s, m, { ...f, suggestion, source: "ai", autoSent: soft });
+    const own = dec.replies.find((r) => r.replyTo === f.messageId);
+    const suggestion = f.suggestion || (trigger(f.messageId) && own ? own.text : "");
+    const soft = !s.approval && riskRank(f.risk) < riskRank("high") && SOFT.has(f.category) && !!suggestion && !!trigger(f.messageId);
+    const reason = f.translation ? `${f.reason}\nIn English: “${f.translation}”` : f.reason;
+    const raised = await raiseFlag(ns, g, s, m, { ...f, reason, suggestion, source: "ai", autoSent: soft });
     const flagged = raised || chatDb.flagByMessage(ns, f.messageId);
-    if (!flagged || !isTrigger(f.messageId)) continue; // below the workspace's moderation sensitivity, or about older context
-    if (raised && soft) auto ||= { id: raised.id, text: suggestion, to: f.messageId };
-    else blocked = true;
-    // The member sees that a person will follow up (never on spam or abuse: nobody is tipped off).
-    if (raised && !soft && f.category === "needs_human") await discord.react(row.channel_id, f.messageId, ["👀"]);
+    if (!flagged || !trigger(f.messageId)) continue; // below the workspace's moderation sensitivity, or about older context
+    held.add(f.messageId);
+    if (!raised || capped) continue;
+    if (soft) { out.push({ text: suggestion, replyTo: f.messageId, flag: raised.id }); continue; }
+    // A genuine request that now waits for a person: the member is told so (only once the flag really exists).
+    // Spam, scams and abuse are never acknowledged: nobody is tipped off.
+    const ack = SOFT.has(f.category) && f.ack ? cleanReply(f.ack, s.knowledge + " " + s.voice).text : "";
+    if (ack) out.push({ text: ack, replyTo: f.messageId, flag: null });
+    else if (f.category === "needs_human") await discord.react(row.channel_id, f.messageId, ["👀"]);
   }
 
-  let text = "", why = "";
-  if (blocked) why = "sent to the moderators instead";
-  else if (capped) why = "daily reply limit reached";
-  else if (auto) text = auto.text;
-  else if (dec.action !== "reply") why = "no reply needed";
-  else if (!row.addressed && dec.confidence < s.threshold) why = `not sure enough to join in (${dec.confidence} of ${s.threshold})`;
-  else text = dec.text;
-  if (text) ({ text, why } = cleanReply(text, s.knowledge + " " + s.voice));
-  if (!text) return end("done", why, snapshot);
+  let why = held.size ? "sent to the moderators instead" : capped ? "daily reply limit reached" : "no reply needed";
+  const fallback = triggers[triggers.length - 1].message_id;
+  for (const r of capped ? [] : dec.replies) {
+    const to = r.replyTo || (dec.replies.length === 1 ? fallback : "");
+    const t = trigger(to);
+    if (!t || held.has(to) || out.some((o) => o.replyTo === to)) continue;
+    const invited = t.kind === "addressed" || (t.kind === "urgent" && row.addressed && triggers.length === 1);
+    if (!invited && r.confidence < s.threshold) { why = `not sure enough to join in (${r.confidence} of ${s.threshold})`; continue; }
+    const clean = cleanReply(r.text, s.knowledge + " " + s.voice);
+    if (clean.text) out.push({ text: clean.text, replyTo: to, flag: null });
+    else why = clean.why;
+  }
+  if (!out.length) return end("done", why, snapshot);
 
   // Longer answers take longer to "write".
+  const text = out.map((o) => o.text).join(" ");
   const tier = higher(row.tier, text.length > 320 ? "complex" : text.length > 120 ? "normal" : "simple");
   const delay = tier === row.tier ? row.delay_ms : pickDelay(s, tier);
   const typing = Math.max(1200, Math.min(7000, text.length * 40)) * SCALE;
   const due = Math.max(Date.now() + typing, row.last_at + delay);
-  chatDb.toTyping(row.id, WORKER, { decision: { text, replyTo: auto?.to || dec.replyTo || triggers[triggers.length - 1].message_id, flag: auto?.id || null }, snapshot, due, tier });
+  chatDb.toTyping(row.id, WORKER, { decision: { replies: out }, snapshot, due, tier });
 }
 
 /* ---------- 4. send, unless the conversation moved on ---------- */
@@ -224,30 +246,33 @@ async function deliver(row) {
   const end = (status, outcome, extra = {}) => { chatDb.finish(row.id, WORKER, status, outcome, { snapshot, ...extra }); followUp(ns, row, snapshot); };
   if (!s.enabled || s.channel !== row.channel_id) return end("cancelled", "the chat manager was switched off");
   if (Date.now() - row.last_at > EXPIRE_MS) return end("cancelled", "too old to answer");
-  const dec = JSON.parse(row.decision);
-  const target = chatDb.message(ns, dec.replyTo);
-  if (!target) return end("cancelled", "the message was deleted");
+  // Each reply answers one creator's message. A message deleted meanwhile gets no reply (never a stray standalone one).
+  const replies = (JSON.parse(row.decision).replies || []).map((r) => ({ ...r, target: chatDb.message(ns, r.replyTo) })).filter((r) => r.target);
+  if (!replies.length) return end("cancelled", "the message was deleted");
 
   const since = chatDb.since(ns, row.channel_id, snapshot);
   if (since.some((m) => m.who === 2)) return end("cancelled", "already answered");
-  if (since.some((m) => m.who === 0 && m.kind !== "noise" && m.kind !== "flagged")) {
-    // Someone spoke while the bot was "typing". Look once more with the new messages (they may have answered it);
-    // after that, an uninvited reply is dropped and a requested one is sent.
-    if (row.tries < 1) return void chatDb.again(row.id, WORKER, Date.now());
-    if (!row.addressed) return end("cancelled", "the conversation moved on");
+  // Someone spoke while the bot was "typing": look once more with the new messages (they may have answered it, or
+  // asked something too). After that second look the replies go out: unrelated chatter doesn't bury a real question.
+  if (row.tries < 1 && since.some((m) => m.who === 0 && m.kind !== "noise" && m.kind !== "flagged")) return void chatDb.again(row.id, WORKER, Date.now());
+
+  let first = null, deleted = 0;
+  for (const [i, r] of replies.entries()) {
+    try {
+      if (i) { await discord.typing(row.channel_id).catch(() => null); await new Promise((ok) => setTimeout(ok, 1500 * SCALE)); }
+      // Always Discord's own Reply to the exact message, so it is clear who is being answered. Nobody is pinged.
+      const sent = await discord.send(row.channel_id, r.text, { replyTo: r.target.message_id, mustExist: true, mentions: "none", nonce: `kc${row.id}t${row.tries}r${i}` });
+      if (!sent?.id) continue;
+      first ||= sent.id;
+      chatDb.addMessage(ns, { id: sent.id, channel: row.channel_id, authorId: "bot", author: "Bot", who: 2, text: r.text.slice(0, 800), replyTo: r.target.message_id, replyName: r.target.author_name, at: Date.now() });
+      if (r.flag) await flagAnswered(ns, r.flag, r.text, sent.id);
+    } catch (e) {
+      if (e.code === 50035 || /unknown message/i.test(e.message)) deleted++;
+      else console.error("[chat manager] send", e.message);
+    }
   }
-  let sent;
-  try {
-    // A reply arrow only when other messages came in between; otherwise it reads like the next line of the chat.
-    const between = chatDb.since(ns, row.channel_id, target.at).length > 0;
-    sent = await discord.send(row.channel_id, dec.text, { ...(between ? { replyTo: target.message_id } : {}), mentions: "none", nonce: `kc${row.id}t${row.tries}` });
-  } catch (e) {
-    console.error("[chat manager] send", e.message);
-    return end("cancelled", "Discord refused the reply");
-  }
-  if (sent?.id) chatDb.addMessage(ns, { id: sent.id, channel: row.channel_id, authorId: "bot", author: "Bot", who: 2, text: dec.text.slice(0, 800), replyTo: target.message_id, replyName: target.author_name, at: Date.now() });
-  if (dec.flag) await flagAnswered(ns, dec.flag, dec.text, sent?.id);
-  end("done", "replied", { repliedAt: Date.now(), replyId: sent?.id || null });
+  if (!first) return end("cancelled", deleted ? "the message was deleted" : "Discord refused the reply");
+  end("done", "replied", { repliedAt: Date.now(), replyId: first });
 }
 
 /* ---------- the worker ---------- */

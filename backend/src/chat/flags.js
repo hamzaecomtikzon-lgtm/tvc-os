@@ -13,7 +13,7 @@ import * as audit from "../audit.js";
 import { quietText } from "../jobs/shared.js";
 import { fail } from "../routes/http.js";
 import { chatDb } from "./db.js";
-import { CATEGORIES } from "./prompt.js";
+import { CATEGORIES, hasPlaceholder } from "./prompt.js";
 import { riskRank } from "./settings.js";
 
 const RISK_LABEL = { low: "🟢 Low", medium: "🟡 Medium", high: "🟠 High", critical: "🔴 Critical" };
@@ -136,13 +136,17 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
     body = String(text || "").trim().slice(0, 1900);
     if (!body) throw fail(400, "Write the response first.", "empty", "text");
   }
+  // "[products]", "[amount]": a moderator has to fill these in before anything is posted.
+  if (body && hasPlaceholder(body)) throw fail(400, action === "approve" ? "The suggested response has a placeholder that needs filling in. Use “Edit & send” to complete it." : "The response still has a placeholder (like [amount]). Fill it in before sending.", "placeholder", "text");
   if (!chatDb.flagClaim(ns, f.id, actor.name)) throw taken();
   let sent = null;
   if (body) {
     try {
-      sent = await discord.send(f.channel_id, body, { replyTo: f.message_id, mentions: "none", nonce: "kf" + f.id });
+      sent = await discord.send(f.channel_id, body, { replyTo: f.message_id, mustExist: true, mentions: "none", nonce: "kf" + f.id });
     } catch (e) {
       chatDb.flagRelease(ns, f.id);
+      // The member deleted their message: no reply out of nowhere. The moderator can dismiss the flag.
+      if (e.code === 50035 || /unknown message/i.test(e.message)) throw fail(409, "The original message was deleted, so there’s nothing to reply to. Dismiss the flag instead.", "message_deleted");
       throw fail(502, "Couldn’t post the response in Discord: " + e.message, "discord_failed");
     }
     // The bot's context for later conversations includes what a moderator had it say.

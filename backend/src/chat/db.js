@@ -62,6 +62,8 @@ const q = {
   markTyped: sql.prepare("UPDATE chat_pending SET typed = 1 WHERE id = ? AND typed = 0 AND status = 'typing'"),
   claim: sql.prepare("UPDATE chat_pending SET status = ?, claimed_by = ?, claimed_at = ? WHERE id = ? AND status = ?"),
   toTyping: sql.prepare("UPDATE chat_pending SET status = 'typing', decision = ?, snapshot_at = ?, due_at = ?, tier = ?, typed = 0 WHERE id = ? AND status = 'thinking' AND claimed_by = ?"),
+  retry: sql.prepare("UPDATE chat_pending SET status = 'waiting', tries = tries + 1, due_at = ?, claimed_by = NULL WHERE id = ? AND status = 'thinking' AND claimed_by = ?"),
+  talkedWith: sql.prepare("SELECT 1 AS y FROM chat_messages b JOIN chat_messages m ON m.ns = b.ns AND m.message_id = b.reply_to WHERE b.ns = ? AND b.channel_id = ? AND b.who = 2 AND b.at >= ? AND m.author_id = ? LIMIT 1"),
   again: sql.prepare("UPDATE chat_pending SET status = 'waiting', tries = tries + 1, due_at = ?, decision = NULL WHERE id = ? AND status = 'sending' AND claimed_by = ?"),
   finish: sql.prepare("UPDATE chat_pending SET status = ?, outcome = ?, snapshot_at = COALESCE(snapshot_at, ?), replied_at = ?, reply_id = ? WHERE id = ? AND status IN ('thinking', 'sending') AND claimed_by = ?"),
   staleThinking: sql.prepare("UPDATE chat_pending SET status = 'waiting', claimed_by = NULL WHERE status = 'thinking' AND claimed_at < ?"),
@@ -124,6 +126,10 @@ export const chatDb = {
   /** Take a row for this worker. True only for the one worker whose UPDATE changed it. */
   claim: (id, from, to, worker) => q.claim.run(to, worker, Date.now(), id, from).changes === 1,
   toTyping: (id, worker, p) => q.toTyping.run(JSON.stringify(p.decision), p.snapshot, p.due, p.tier, id, worker).changes === 1,
+  /** The model call failed: back in the queue for one more go. */
+  retry: (id, worker, due) => q.retry.run(due, id, worker).changes === 1,
+  /** Has the bot replied to this member in this channel since `at`? (They are mid-conversation with it.) */
+  talkedWith: (ns, channel, authorId, at) => !!q.talkedWith.get(ns, channel, at, authorId),
   again: (id, worker, due) => q.again.run(due, id, worker).changes === 1,
   finish: (id, worker, status, outcome, { snapshot = null, repliedAt = null, replyId = null } = {}) => q.finish.run(status, outcome, snapshot, repliedAt, replyId, id, worker).changes === 1,
   /** Rows a crashed worker left half done go back in the queue. */

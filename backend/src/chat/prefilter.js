@@ -4,7 +4,7 @@
  * the last two ever reach the model, which keeps AI usage a small fraction of the channel's traffic.
  *
  * Kinds: "noise" (emoji, "ok", "lol"), "talk" (members chatting), "candidate" (a question or request the
- * bot may answer if nobody else does), "addressed" (aimed at the bot), "urgent" (looks risky: reviewed now).
+ * bot may answer if nobody else does), "open" (ordinary chat the bot may join in proactive mode), "addressed" (aimed at the bot), "urgent" (looks risky: reviewed now).
  */
 
 const ACK = /^(ok(ay)?|k+|kk|lo+l+|lmao+|lmfao+|haha+|hehe+|ty|thx|thanks?( you)?( so much)?|tysm|nice|cool|great|awesome|amazing|love (it|this|that)|yes+|yep|yeah|yup|no|nope|nah|sure|same|true|facts|fr|bet|gm|gn|good (morning|night)|wow+|omg+|congrats?|congratulations|gg|w|bruh|np|yw|done|got it|will do|sounds good|perfect|fire|let'?s go+|slay|\+1|nvm|never ?mind)[\s.!]*$/i;
@@ -99,7 +99,8 @@ export function kindOf(m, { mode = "questions", botName = "" } = {}) {
   if (mode === "mentions") return "talk";
   const asks = /[?¿]/.test(text) || QUESTION.test(text) || HELP.test(text) || LOOSE.test(text) || ASK_ES.test(plain);
   if (asks) return "candidate";
-  return mode === "all" && words(text) >= 4 ? "candidate" : "talk";
+  // "open": nobody asked anything, but in proactive mode the bot may join in. Only this kind is held back by the cooldown.
+  return mode === "all" && words(text) >= 4 ? "open" : "talk";
 }
 
 /** How much thought an answer needs, from the question alone: simple, normal or complex. */

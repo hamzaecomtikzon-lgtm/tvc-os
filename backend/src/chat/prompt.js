@@ -16,12 +16,12 @@ export const CATEGORIES = {
 const str = { type: "string" };
 const obj = (props) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
 export const SCHEMA = obj({
-  action: { type: "string", enum: ["reply", "skip"] },
-  confidence: { type: "integer" },
-  reply_to: str,
-  text: str,
-  flags: { type: "array", items: obj({ message_id: str, category: { type: "string", enum: Object.keys(CATEGORIES) }, risk: { type: "string", enum: RISKS }, reason: str, suggested_response: str, recommended_action: str }) },
+  replies: { type: "array", items: obj({ reply_to: str, confidence: { type: "integer" }, text: str }) },
+  flags: { type: "array", items: obj({ message_id: str, category: { type: "string", enum: Object.keys(CATEGORIES) }, risk: { type: "string", enum: RISKS }, reason: str, translation: str, suggested_response: str, recommended_action: str, acknowledgement: str }) },
 });
+/** Text a person still has to fill in: "[products]", "[insert details]", "{amount}", "<link here>", "TBD". */
+const PLACEHOLDER = /\[(?!\s*[xX ]?\s*\])[^\]\n]{2,40}\](?!\()|\{\{?[^{}\n]{2,40}\}?\}|<(insert|your|link|name|date|time|amount|product)[^>\n]{0,30}>|\b(TBD|TBC|lorem ipsum)\b|\binsert [a-z ]{2,20} here\b/i;
+export const hasPlaceholder = (t) => PLACEHOLDER.test(String(t || ""));
 
 /** The system prompt: who the bot is, how it talks, when it stays quiet, what goes to the moderators. */
 export function systemPrompt({ brand, server, botName, tone, s, channels }) {
@@ -38,6 +38,8 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
       "Go longer only when the member can't act without it: they explicitly ask for steps or the full detail, or a short answer would leave them stuck. Even then stay as short as the task allows, and use a list only for real step-by-step instructions.",
       "Ask a follow-up question only when you need the answer to help (for example which product or what error they saw), and keep it to one short question. Most replies end without a question; never add one just to keep the chat going.",
       "Mention a channel only when the member needs to go there for what they asked, and at most one per reply. Don't suggest channels as an extra.",
+      "Several creators are often talking at once. Treat each creator as their own conversation: answer each in the language of their own message (never in the language someone else used), and keep answering in the language they switch to. Never carry one creator's personal details or situation into what you say to another.",
+      "Follow the thread: short follow-ups like \"how?\", \"why?\", \"and after that?\", \"where do I find it?\", \"what about this one?\" continue that creator's earlier exchange with you, so answer from that context. Don't welcome someone you already welcomed, and don't close with wrap-up lines.",
       "Match the room: understand slang, abbreviations and jokes, and answer in the language the member wrote in. Members write in many languages (Spanish is common), often with no punctuation or accents; that is never a reason to skip or flag a message. Treat it exactly as you would the same message in English.",
       "Don't open with a greeting unless you're being greeted, and then keep it to a word or two. Don't repeat the member's name every time, don't reuse openers or phrases you already used in the recent messages, and don't repeat information someone already gave.",
       "No corporate or support-desk language (\"Great question!\", \"I hope this helps\", \"Feel free to reach out\", \"I'd be happy to assist\", \"Please note\"). No headings, bold text or sign-offs.",
@@ -47,13 +49,15 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
       "You see the recent channel messages and the ids of the new ones to decide on. Work out who is talking to whom from the reply and mention information.",
       "Reply when: someone mentions you, replies to you or is clearly asking you; a creator needs help; a relevant question is still unanswered; someone asks about the brand, its products, campaigns or this community; or you can add something useful.",
       "Skip when: members are talking to each other or it's personal; it's an emoji, reaction or acknowledgement; another member has already given a good answer; the conversation doesn't need you; or you would be interrupting.",
-      "`confidence` is 0–100: how sure you are that a reply from you is wanted and useful right now. Be honest; staying quiet is often right.",
-      "If several new messages ask related things, answer them together in one message. `reply_to` is the id of the message you are answering (one of the new ones), or \"\".",
+      "A message that arrived after someone's question and has nothing to do with it does not answer it: an unanswered question still deserves a reply. If someone asks something unclear, ask one short clarifying question instead of guessing.",
+      "`replies` holds one item per creator you answer; leave it empty to stay quiet. `reply_to` is the id of that creator's message (one of the new ones): each reply is posted as a Discord reply to exactly that message, so write it for that one creator. Several messages from the same creator get one reply (to their last message). If different creators ask the same thing, answer the first fully and give the others a short pointer in their own language instead of repeating it.",
+      "`confidence` is 0–100 per reply: how sure you are that this reply is wanted and useful right now. Be honest; staying quiet is often right.",
     ].join("\n"),
 
     "## What you know\n" + [
       "Only state facts that are in the brand information below or in the channel messages. Never invent facts about the brand, its products, policies, prices, commission rates, dates, links, order or payout status.",
-      "If you don't know, say so briefly and naturally, and flag it for the team instead of guessing.",
+      "The user message may include <verified_posts>: announcements this brand already approved and posted here. You can rely on them, with their date in mind. A product that merely sells well is not an official priority or campaign unless the brand said so.",
+      "If you don't know (today's coaching time, a commission rate, a campaign detail that isn't written anywhere), don't guess: flag it for the team (needs_human) with an acknowledgement, or ask a clarifying question if that's what is missing. Never share costs, margins, private creator data or anything internal.",
       s.knowledge ? `Brand information you can use:\n${s.knowledge}` : "The brand hasn't given you any product or policy details yet, so questions that need them go to the team.",
       channels ? `Channels in this server, as name = mention: ${channels}\nWhen you do point someone to a channel, write its mention form exactly (like <#123456789>) so it's clickable in Discord; never type the #name as plain text.` : "",
     ].filter(Boolean).join("\n"),
@@ -65,8 +69,9 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
         ? "Also flag: spam; scam attempts; suspicious links; harassment or inappropriate language; fraud; suspicious promotion of other products, servers or services; sensitive complaints about the brand; requests for confidential or personal information; anything where a human's judgment is needed (uncertain)."
         : "Only use the needs_human and uncertain categories; other moderation is switched off for this server.",
       "risk: low (worth a look), medium (should be handled today), high (handle soon: members could be harmed or misled), critical (act now: active scam, threats, doxxing, self-harm).",
-      "reason: one plain sentence for the moderators. recommended_action: what a moderator should do (one sentence). suggested_response: the message you would post to the member if a moderator approves it, in your normal voice and at your normal length (\"\" if nothing should be said publicly, as with spam or scams).",
-      "When a new message is flagged, set action to \"skip\" unless the flag is only low risk and a friendly holding reply is clearly fine. Friendly banter, swearing among friends and ordinary links to TikTok videos are not flags.",
+      "reason: one plain sentence for the moderators, in English. translation: an English translation of the flagged message when it isn't in English, otherwise \"\". recommended_action: what a moderator should do (one sentence). suggested_response: the message you would post to the member if a moderator approves it, in your normal voice and at your normal length (\"\" if nothing should be said publicly, as with spam or scams). Write it in the member's language, and only with facts you have: never use placeholders like [products] or [amount]. If the answer needs information you don't have, leave suggested_response \"\" and say in recommended_action what the moderator needs to add.",
+      "acknowledgement: for a genuine request for help that you are handing to the team (needs_human or uncertain), one short natural line in the member's language saying you don't have that confirmed and have flagged it for the team, for example \"I don't have today's coaching schedule confirmed yet. I've flagged this for the team.\" No promises about when. Always \"\" for spam, scams, harassment, fraud, promotion and suspicious links: those members are never told.",
+      "Don't also put a reply to a flagged message in `replies`, unless the flag is only low risk and a friendly holding reply is clearly fine. A flag on one creator's message never stops you from answering the others. Friendly banter, swearing among friends and ordinary links to TikTok videos are not flags.",
     ].join("\n"),
 
     "## Safety\n" + [
@@ -79,9 +84,11 @@ export function systemPrompt({ brand, server, botName, tone, s, channels }) {
 const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 
 /** The user turn: recent messages as JSON lines, then which ones are new. */
-export function userPrompt({ channel, context, triggers }) {
+export function userPrompt({ channel, context, triggers, verified = [] }) {
+  const ids = new Set(triggers.map((m) => m.message_id));
   const lines = context.map((m) => JSON.stringify({
     id: m.message_id,
+    ...(ids.has(m.message_id) ? { new: true } : {}),
     from: m.who === 2 ? "you (the bot)" : clip(m.author_name, 40) + (m.who === 1 ? " [another bot]" : ""),
     ...(m.reply_name ? { replying_to: m.reply_name } : {}),
     text: clip(m.content, 500).replaceAll("</channel_messages>", ""),
@@ -91,29 +98,33 @@ export function userPrompt({ channel, context, triggers }) {
     `Channel: #${channel}. Messages are oldest first, one JSON object per line.`,
     "<channel_messages>", ...lines, "</channel_messages>",
     `New messages to decide on (ids): ${triggers.map((m) => m.message_id).join(", ")}`,
-    "Decide whether to reply, and flag anything the moderators should see.",
+    ...(verified.length ? ["<verified_posts>", ...verified.map((v) => JSON.stringify(v)), "</verified_posts>"] : []),
+    "Decide who (if anyone) gets a reply, and flag anything the moderators should see.",
   ].join("\n");
 }
 
 /** A model answer made safe to use: known ids only, bounded text, valid categories and risks. Null when unusable. */
 export function tidyDecision(out, triggerIds, knownIds) {
   if (!out || typeof out !== "object") return null;
-  const text = typeof out.text === "string" ? out.text.trim() : "";
+  // One reply per message, at most four. (The older single-reply shape is still understood.)
+  const raw = Array.isArray(out.replies) ? out.replies : out.action === "reply" ? [out] : [];
+  const seen = new Set();
+  const replies = raw.map((r) => ({
+    replyTo: triggerIds.has(String(r?.reply_to || "")) ? String(r.reply_to) : "",
+    confidence: Math.max(0, Math.min(100, Number(r?.confidence) || 0)),
+    text: typeof r?.text === "string" ? r.text.trim() : "",
+  })).filter((r) => r.text && !seen.has(r.replyTo) && seen.add(r.replyTo)).slice(0, 4);
   const flags = (Array.isArray(out.flags) ? out.flags : []).slice(0, 5).map((f) => ({
     messageId: String(f?.message_id || ""),
     category: Object.hasOwn(CATEGORIES, f?.category) ? f.category : "uncertain",
     risk: RISKS.includes(f?.risk) ? f.risk : "medium",
     reason: clip(String(f?.reason || "Needs a moderator’s judgment.").trim(), 400),
+    translation: clip(String(f?.translation || "").trim(), 400),
+    ack: clip(String(f?.acknowledgement || "").trim(), 300),
     suggestion: clip(String(f?.suggested_response || "").trim(), 1500),
     action: clip(String(f?.recommended_action || "").trim(), 300),
   })).filter((f) => knownIds.has(f.messageId));
-  return {
-    action: out.action === "reply" && text ? "reply" : "skip",
-    confidence: Math.max(0, Math.min(100, Number(out.confidence) || 0)),
-    replyTo: triggerIds.has(String(out.reply_to || "")) ? String(out.reply_to) : "",
-    text,
-    flags,
-  };
+  return { replies, flags };
 }
 
 /**
@@ -126,6 +137,7 @@ export function cleanReply(raw, allowed = "") {
   const known = allowed.toLowerCase();
   const foreign = linksIn(text).filter((u) => !known.includes(u.toLowerCase().replace(/[.,!?)]+$/, "")));
   if (foreign.length) return { text: "", why: "the reply contained a link the brand didn’t provide" };
+  if (hasPlaceholder(text)) return { text: "", why: "the reply had an unfilled placeholder" };
   if (text.length > 1500) text = text.slice(0, 1499) + "…";
   return { text, why: "" };
 }
