@@ -19,6 +19,7 @@
  *   /api/billing/*, /api/admin/billing/*      plans, subscriptions, usage; payment integrations (see billing/routes.js)
  *   POST /api/billing/webhook/<provider>       payment provider webhooks (public, signature-verified)
  *   /api/inbox/*                               the brand inbox: DMs from the brand's own bot only, mark read (see inbox.js)
+ *   /api/chat/flags                            messages the chat manager flagged for moderators, and their decisions (routes/chat.js)
  *
  * Route groups live in routes/: public.js (no sign-in needed), settings.js (audit, config, CRM
  * connection), ai.js (AI builders, card colors), team.js (account, team), docs.js (documents and
@@ -46,6 +47,8 @@ import { settingsRoute } from "./routes/settings.js";
 import { aiRoute } from "./routes/ai.js";
 import { teamRoute } from "./routes/team.js";
 import { docsRoute } from "./routes/docs.js";
+import { chatRoute } from "./routes/chat.js";
+import { startChatWorker } from "./chat/engine.js";
 import { adminBillingRoute, billingRoute, billingWebhookRoute, startBillingReconcile } from "./billing/routes.js";
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -103,7 +106,7 @@ async function route(req, res) {
   // and card colors, account and team, then documents and live updates (routes/*.js). Each one answers
   // (sends headers) when it matches, otherwise the next one is tried.
   const ctx = { req, res, url, p, m, user, ns, cid, needAdmin, me, record };
-  for (const group of [settingsRoute, aiRoute, teamRoute, docsRoute]) {
+  for (const group of [settingsRoute, aiRoute, teamRoute, chatRoute, docsRoute]) {
     await group(ctx);
     if (res.headersSent) return;
   }
@@ -144,6 +147,8 @@ createServer((req, res) => {
   if (sharedDiscord.configured()) console.log("DISCORD_BOT_TOKEN is set but unused for customers: each workspace connects its own bot in Settings → Bot & server.");
 });
 startScheduler();
+// The general chat manager: sends the replies that are due (they wait in the database, so a restart loses none).
+startChatWorker();
 // The official KREO bot connects on its own; it never waits for, or stops, the brand bot.
 startKreo();
 // Joined KREO creators: re-read their numbers from the CRM once a day.

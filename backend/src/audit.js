@@ -37,7 +37,7 @@ const q = {
 
 export const CATEGORIES = {
   posts: "Drafts & posts", automations: "Automations", creators: "Creators & DMs", onboarding: "Onboarding",
-  bot: "Bot & server", team: "Team", security: "Security", settings: "Settings", billing: "Billing",
+  bot: "Bot & server", team: "Team", security: "Security", settings: "Settings", billing: "Billing", moderation: "Moderation",
 };
 
 /** The short name shown in the Action column, by action code. */
@@ -63,6 +63,8 @@ export const ACTIONS = {
   "billing.subscription": "Subscription changed", "billing.payment": "Payment", "billing.replace_failed": "Old membership not cancelled", "billing.contact": "Contacted sales",
   "billing.demo": "Demo billing", "billing.verify": "Verified payments", "billing.plans": "Changed plans", "billing.reconcile": "Reconciled billing",
   "billing.override": "Plan override", "billing.override_clear": "Removed plan override",
+  "flag.raise": "Flagged message", "flag.approved": "Approved flagged reply", "flag.edited": "Edited flagged reply", "flag.rejected": "Rejected flagged reply",
+  "flag.dismissed": "Dismissed flag", "flag.denied": "Blocked moderator action",
   "bot.own_connect": "Connected own bot", "bot.own_disconnect": "Back to shared bot", "bot.activate": "Activated brand bot",
 };
 export const actionLabel = (code) => ACTIONS[code] || String(code).split(".").pop().replace(/_/g, " ");
@@ -172,7 +174,9 @@ const LABELS = {
   // automation settings
   channel: "channel", time: "time", days: "days", mode: "approval mode", mention: "mention", niche: "niche", lookback: "lookback",
   thresholds: "milestones", max: "max posts", topN: "number of creators", graphic: "graphic", parts: "parts included", voice: "voice",
-  rules: "rules", language: "language", product: "product", replyTo: "replies to", dailyCap: "daily reply cap", escalate: "escalation topics",
+  rules: "rules", language: "language", product: "product", replyTo: "participation", dailyCap: "daily reply cap", escalate: "escalation topics",
+  personality: "personality", frequency: "response frequency", delayMin: "shortest reply delay", delayMax: "longest reply delay", knowledge: "brand facts",
+  detect: "suspicious message detection", modSensitivity: "moderation sensitivity", approval: "human approval for flagged replies", modRole: "moderator role", modChat: "Moderator Chat",
   tiers: "tiers", text: "message", text2: "second message",
   // onboarding
   welcome: "welcome message", questions: "questions", done: "closing message", doneRole: "role when finished", notifyDone: "notify mods when finished",
@@ -187,8 +191,8 @@ const changed = (a = {}, b = {}) => [...new Set([...Object.keys(a || {}), ...Obj
 /** A short, readable value for a setting ("#wins", "on", "Mon, Wed"), or null when it would be noise. */
 function show(k, v, chan) {
   if (typeof v === "boolean") return v ? "on" : "off";
-  if (v == null || v === "") return k === "channel" || k === "modChannel" ? "none" : null;
-  if ((k === "channel" || k === "modChannel") && typeof v === "string") return v === "dm" ? "DMs" : "#" + chan(v);
+  if (v == null || v === "") return k === "channel" || k === "modChannel" ? "none" : k === "modChat" ? "the approvals channel" : null;
+  if ((k === "channel" || k === "modChannel" || k === "modChat") && typeof v === "string") return v === "dm" ? "DMs" : "#" + chan(v);
   if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.join(", ").length <= 60) return v.join(", ");
   if (typeof v === "string" && v.length <= 40) return v;
   if (typeof v === "number") return String(v);

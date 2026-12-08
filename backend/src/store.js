@@ -15,6 +15,7 @@ mkdirSync(dirname(DB_FILE), { recursive: true });
 export const sql = new DatabaseSync(DB_FILE);
 sql.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL,
     provider TEXT NOT NULL, salt TEXT, hash TEXT, created_at TEXT NOT NULL

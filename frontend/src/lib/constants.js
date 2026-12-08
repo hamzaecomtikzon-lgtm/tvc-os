@@ -35,8 +35,11 @@ export function defaultTiers() {
 export const AUTOS = [
   {
     key: "general_chat", n: "01", name: "General chat manager", live: true,
-    what: "Replies to creators in your voice. Risky topics go to mods.", hint: ["general-chat", "general"],
-    defaults: { replyTo: "questions", dailyCap: 300, escalate: "refunds, missing commission, payment, complaints, legal, medical claims", voice: "" },
+    what: "An AI community manager for your general chat: answers when it’s useful, stays quiet when it isn’t, and sends anything risky to your moderators.", hint: ["general-chat", "general"],
+    defaults: {
+      replyTo: "questions", dailyCap: 300, escalate: "refunds, missing commission, payment, complaints, legal, medical claims", voice: "", knowledge: "",
+      personality: "friendly", frequency: "balanced", delayMin: 5, delayMax: 60, detect: true, modSensitivity: "balanced", approval: true, modChat: "", modRole: "",
+    },
   },
   {
     key: "viral_hooks", n: "02", name: "Viral hooks",
@@ -77,6 +80,11 @@ export const AUTOS = [
   },
 ];
 export const autoByKey = (k) => AUTOS.find((a) => a.key === k);
+
+/** General chat manager choices (the backend checks every value again: see backend/src/chat/settings.js). */
+export const CHAT_PERSONALITIES = [["friendly", "Friendly and upbeat"], ["professional", "Professional and calm"], ["hype", "High energy and motivating"], ["chill", "Relaxed and low-key"]];
+export const CHAT_PARTICIPATION = [["mentions", "Only when mentioned or replied to"], ["questions", "Balanced: unanswered questions and requests for help"], ["all", "Proactive: also joins when it can add something useful"]];
+export const CHAT_LEVELS = [["low", "Low"], ["balanced", "Balanced"], ["high", "High"]];
 
 /** Automations that build a draft on a schedule (the others react to Discord as it happens). */
 export const BUILDABLE = ["viral_hooks", "winning_content", "wins", "leaderboard", "tiers", "samples"];

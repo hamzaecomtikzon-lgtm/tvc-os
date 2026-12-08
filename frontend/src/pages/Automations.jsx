@@ -4,6 +4,7 @@ import { db } from "../services/db.js";
 import { AUTOS, BUILDABLE, MENTIONS, NO_CHANNEL_OK, WEEKDAYS, daysTimeText, scheduleText } from "../lib/constants.js";
 import { TiersFields } from "../components/TiersFields.jsx";
 import { SamplesFields } from "../components/SamplesFields.jsx";
+import { ChatFields } from "../components/ChatFields.jsx";
 import { ChanSelect, Drawer, Ico, PageHead, Sw } from "../components/ui.jsx";
 
 export function DayChips({ value, onChange }) {
@@ -112,6 +113,7 @@ export default function Automations() {
 
 function Editor({ a, close }) {
   const { autos, cfg, chName, saveAutos, toast, conn } = useApp();
+  const isChat = a.key === "general_chat";
   const [s, setS] = useState(autos[a.key]);
   const set = (patch) => setS((x) => ({ ...x, ...patch }));
   const scheduled = BUILDABLE.includes(a.key);
@@ -120,6 +122,8 @@ function Editor({ a, close }) {
   const mod = cfg.modChannel ? "#" + chName(cfg.modChannel) : "your approvals channel";
   const save = async () => {
     if (scheduled && s.enabled && (!s.days?.length || !s.time)) return toast("Pick at least one day and a time.");
+    if (isChat && Number(s.delayMax) < Number(s.delayMin)) return toast("The longest delay can’t be shorter than the shortest.");
+    if (isChat && s.modChat && s.modChat === s.channel) return toast("Pick a private channel for the Moderator Chat, not the chat the bot answers in.");
     if (isSamples && (!String(s.text || "").trim() || (s.second && !String(s.text2 || "").trim()))) return toast("Write the follow-up message first.");
     if (isTiers) {
       const t = s.tiers || [];
@@ -166,16 +170,7 @@ function Editor({ a, close }) {
       {isSamples && <SamplesFields s={s} set={set} />}
       {a.key === "leaderboard" && <label className="field">How many creators<input className="input" type="number" min="3" max="10" value={s.topN} onChange={(e) => set({ topN: Math.max(3, Math.min(10, parseInt(e.target.value, 10) || 5)) })} /></label>}
       {a.key === "wins" && <label className="field">Milestones (sales)<input className="input" value={s.thresholds} onChange={(e) => set({ thresholds: e.target.value })} /><small>Comma-separated, like 1, 3, 10, 30, 50.</small></label>}
-      {a.key === "general_chat" && (
-        <>
-          {!conn.ai && <div className="hint warn"><Ico name="spark" /><div>Replies are written by an AI model, which needs a key. Add <b>ANTHROPIC_API_KEY</b> to backend/.env and restart the backend. Until then the bot stays silent in this channel.</div></div>}
-          {conn.ai && conn.gateway.content === false && <div className="hint warn"><Ico name="shield" /><div>Discord only shows the bot messages that @mention it. To let it read every message, turn on <b>Message Content Intent</b> for your bot in the Discord Developer Portal, then restart the backend.</div></div>}
-          <label className="field">Reply to<select className="input" value={s.replyTo} onChange={(e) => set({ replyTo: e.target.value })}><option value="questions">Questions and @mentions</option><option value="mentions">Only when @mentioned</option><option value="all">Every message</option></select></label>
-          <label className="field">Topics that go to mods instead<textarea className="input" value={s.escalate} onChange={(e) => set({ escalate: e.target.value })} /><small>The bot flags these in {mod} and doesn’t answer them.</small></label>
-          <label className="field">Most replies per day<input className="input" type="number" min="1" value={s.dailyCap} onChange={(e) => set({ dailyCap: Math.max(1, parseInt(e.target.value, 10) || 300) })} /></label>
-          <label className="field">Voice notes for the bot<textarea className="input" placeholder="Hype but not cringe. Short sentences. Max 2 emojis." value={s.voice || ""} onChange={(e) => set({ voice: e.target.value })} /></label>
-        </>
-      )}
+      {isChat && <ChatFields s={s} set={set} />}
     </Drawer>
   );
 }

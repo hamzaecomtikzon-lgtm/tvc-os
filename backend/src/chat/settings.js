@@ -1,0 +1,87 @@
+/*
+ * General chat settings: the `general_chat` automation's saved values, with defaults for everything
+ * a workspace saved before these options existed, and every number kept inside safe bounds.
+ * Nothing here is trusted from the browser: the bot only ever reads settings through chatSettings().
+ */
+import { autosOf, cfgOf } from "../jobs/shared.js";
+
+export const LEVELS = ["low", "balanced", "high"];
+export const PERSONALITIES = {
+  friendly: "Warm, upbeat and approachable, like a community manager who knows everyone by name.",
+  professional: "Clear, calm and polished. Friendly, but never slangy or over-excited.",
+  hype: "High energy and encouraging. Celebrates wins and keeps creators motivated, without being cringe.",
+  chill: "Laid-back and low-key. Short, relaxed answers, light humor.",
+};
+export const RISKS = ["low", "medium", "high", "critical"];
+export const riskRank = (r) => Math.max(0, RISKS.indexOf(r));
+
+const DEFAULTS = {
+  replyTo: "questions", dailyCap: 300, voice: "", knowledge: "",
+  escalate: "refunds, missing commission, payment, complaints, legal, medical claims",
+  personality: "friendly", frequency: "balanced", delayMin: 5, delayMax: 60,
+  detect: true, modSensitivity: "balanced", approval: true, modChat: "", modRole: "",
+};
+
+/** How often the bot may join in without being asked, per "Response frequency". */
+const FREQUENCY = {
+  low: { cooldownMs: 10 * 60_000, perHour: 8, confidence: 15 },
+  balanced: { cooldownMs: 3 * 60_000, perHour: 25, confidence: 0 },
+  high: { cooldownMs: 45_000, perHour: 60, confidence: -10 },
+};
+/** The lowest risk level that is sent to the moderators, per "Moderation sensitivity". */
+const MIN_RISK = { low: "high", balanced: "medium", high: "low" };
+
+const pick = (v, list, dflt) => (list.includes(v) ? v : dflt);
+const num = (v, lo, hi, dflt) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Math.max(lo, Math.min(hi, Number(v))) : dflt);
+const text = (v, max) => String(v ?? "").slice(0, max);
+
+/** Tidy a saved `general_chat` object. Unknown or out-of-range values fall back to the defaults. */
+export function normalize(raw = {}) {
+  const s = { ...DEFAULTS, ...(raw || {}) };
+  const delayMin = Math.round(num(s.delayMin, 0, 300, DEFAULTS.delayMin));
+  const delayMax = Math.round(Math.max(delayMin, num(s.delayMax, 1, 600, DEFAULTS.delayMax)));
+  const frequency = pick(s.frequency, LEVELS, "balanced");
+  const modSensitivity = pick(s.modSensitivity, LEVELS, "balanced");
+  return {
+    enabled: !!s.enabled, channel: text(s.channel, 32),
+    replyTo: pick(s.replyTo, ["mentions", "questions", "all"], "questions"),
+    dailyCap: Math.round(num(s.dailyCap, 1, 5000, DEFAULTS.dailyCap)),
+    voice: text(s.voice, 600), knowledge: text(s.knowledge, 4000), escalate: text(s.escalate, 600),
+    personality: pick(s.personality, Object.keys(PERSONALITIES), "friendly"),
+    frequency, delayMin, delayMax,
+    detect: s.detect !== false, modSensitivity, approval: s.approval !== false,
+    modChat: /^\d{5,25}$/.test(s.modChat || "") ? s.modChat : "",
+    modRole: /^\d{5,25}$/.test(s.modRole || "") ? s.modRole : "",
+    pace: FREQUENCY[frequency],
+    minRisk: MIN_RISK[modSensitivity],
+    // How sure the bot must be before joining a conversation nobody invited it into.
+    threshold: (s.replyTo === "all" ? 55 : 70) + FREQUENCY[frequency].confidence,
+  };
+}
+
+/** The general chat settings of a workspace's server, ready to use. */
+export function chatSettings(ns, gid) {
+  const s = normalize(autosOf(ns, gid).general_chat);
+  // Flags go to the Moderator Chat picked for general chat, or else the approvals channel the workspace already has.
+  return { ...s, flagChannel: s.modChat || cfgOf(ns, gid).modChannel || "" };
+}
+
+/* ---------- response delays ---------- */
+
+// Test runs shrink every wait (CHAT_DELAY_SCALE=0.01); normal runs never set it.
+export const SCALE = Math.max(0.001, Number(process.env.CHAT_DELAY_SCALE) || 1);
+export const TIERS = ["simple", "normal", "complex"];
+// Each tier's slice of the workspace's min–max delay. With the default 5–60s: 5–15s, 15–35s, 30–60s.
+const SLICE = { simple: [0, 0.182], normal: [0.182, 0.546], complex: [0.4546, 1] };
+
+/** `[min, max]` milliseconds for a tier, inside the workspace's configured delay range. */
+export function delayRange(s, tier) {
+  const [a, b] = SLICE[tier] || SLICE.normal;
+  const span = s.delayMax - s.delayMin;
+  return [Math.round((s.delayMin + span * a) * 1000 * SCALE), Math.round((s.delayMin + span * b) * 1000 * SCALE)];
+}
+/** A random delay for a tier, in milliseconds. */
+export function pickDelay(s, tier, rnd = Math.random) {
+  const [lo, hi] = delayRange(s, tier);
+  return Math.round(lo + (hi - lo) * rnd());
+}

@@ -75,3 +75,14 @@
 .ob-steps .s.ok { background: var(--color-success); border-color: var(--color-success); color: var(--color-primary-foreground); }
 .ob-steps .s .ico { width: 11px; height: 11px; }
 
+
+/* Approvals → Flagged messages (general chat manager) */
+.pill.warn { background: var(--color-primary-tint); color: var(--color-primary); }
+.pill.danger { background: var(--color-danger-tint); color: var(--color-danger-text); }
+.pill.danger.solid { background: var(--color-danger); color: #fff; }
+.flag-q { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid var(--color-border-strong); background: var(--color-surface-subtle); border-radius: 0 var(--radius-xl) var(--radius-xl) 0; font-size: var(--text-small); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.flag-ctx { margin-top: 10px; font-size: var(--text-small); color: var(--color-text-muted); }
+.flag-ctx summary { cursor: pointer; color: var(--color-heading); font-weight: 500; }
+.flag-ctx p { margin-top: 6px; overflow-wrap: anywhere; }
+.appr.flag h3 { margin-top: 10px; }
+.appr.flag a .ico { width: 12px; height: 12px; vertical-align: -1px; }

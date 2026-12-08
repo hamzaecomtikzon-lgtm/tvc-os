@@ -4,21 +4,22 @@ import { db } from "../services/db.js";
 import { draftMsgs } from "../lib/discordMarkdown.js";
 import { fmtTime } from "../lib/format.js";
 import { Dc, Empty, Ico, PageHead, Tabs } from "../components/ui.jsx";
+import { Flags } from "./approvals/Flags.jsx";
 
-const TABS = [["pending", "Waiting on you"], ["posted", "Posted"], ["rejected", "Rejected"]];
+const TABS = [["pending", "Waiting on you"], ["flagged", "Flagged messages"], ["posted", "Posted"], ["rejected", "Rejected"]];
 
 export default function Approvals() {
-  const { drafts, building, cfg, chName, view, setView } = useApp();
+  const { drafts, building, cfg, chName, view, setView, flagsOpen } = useApp();
   const tab = view.ap || "pending";
-  const n = (s) => drafts.filter((d) => (s === "pending" ? d.status === "pending" || d.status === "posting" : d.status === s)).length;
+  const n = (s) => s === "flagged" ? flagsOpen : drafts.filter((d) => (s === "pending" ? d.status === "pending" || d.status === "posting" : d.status === s)).length;
   const list = drafts.filter((d) => (tab === "pending" ? d.status === "pending" || d.status === "posting" : d.status === tab));
   const mod = cfg.modChannel ? "#" + chName(cfg.modChannel) : "";
   return (
     <>
       <PageHead title="Approvals" desc={mod ? `Every draft also waits in ${mod}, where a moderator can react ✅ or ❌. Whoever approves first posts it, once.` : "Pick an approvals channel in Settings → Channels to also review drafts in Discord."} />
-      <Tabs value={tab} onChange={(ap) => setView({ ap })} tabs={TABS.map(([k, l]) => [k, l, <span key="n" className={"pill " + (k === "pending" && n(k) ? "rose" : "line")}>{n(k)}</span>])} />
+      <Tabs value={tab} onChange={(ap) => setView({ ap })} tabs={TABS.map(([k, l]) => [k, l, <span key="n" className={"pill " + ((k === "pending" || k === "flagged") && n(k) ? "rose" : "line")}>{n(k)}</span>])} />
       {tab === "pending" && building.length > 0 && <div className="hint" style={{ marginBottom: 14 }}><span className="spin" aria-hidden="true" /><div>Building {building.length} draft{building.length === 1 ? "" : "s"}…</div></div>}
-      {list.length ? list.map((d) => <Draft key={d.id} d={d} />) : (
+      {tab === "flagged" ? <Flags /> : list.length ? list.map((d) => <Draft key={d.id} d={d} />) : (
         <div className="tile"><Empty title={tab === "pending" ? "Nothing waiting" : "Nothing here yet"}>{tab === "pending" ? "New drafts show up here and in your approvals channel. Use Run now on an automation to build one." : ""}</Empty></div>
       )}
     </>

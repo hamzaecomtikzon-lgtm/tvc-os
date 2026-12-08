@@ -100,6 +100,7 @@ export function AppProvider({ children }) {
       dms: db.list("dms", (d) => d.guild === gid).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "")),
       customs: db.list("custom", (c) => c.guild === gid).sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "")),
       members: db.get("members/" + gid),
+      flagSignal: db.get("chatmod/" + gid), // { open, at }: changes whenever the chat manager flags a message or a moderator decides
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v]);
@@ -135,6 +136,7 @@ export function AppProvider({ children }) {
       if (s.enabled && s.channel && s.channel !== "dm") ids.add(s.channel);
     });
     if (cfg.modChannel) ids.add(cfg.modChannel);
+    if (autos.general_chat?.enabled && autos.general_chat.modChat) ids.add(autos.general_chat.modChat);
     const name = (id) => channels.find((c) => c.id === id)?.name || "";
     const list = [...ids].map((id) => ({ id, name: name(id) })).sort((a, b) => a.name.localeCompare(b.name));
     const prev = db.get("allowlist/" + gid);
@@ -207,6 +209,7 @@ export function AppProvider({ children }) {
     conn, discordInfo: conn.discord, checkDiscord,
     range, setRange, refreshKey, refresh, money,
     ...derived, canPost, chName,
+    flagsOpen: derived.flagSignal?.open || 0,
     botName: derived.cfg.botName || DEFAULT_BOT, botAvatar: ws.bot?.avatar || "",
     crmLive: !!conn.crm && conn.crm !== "sample", // "cruva", "euka" or "reacher" when a CRM is connected
     crmConn: conn.crmConnection || null, // the workspace's own key: { provider, last4, shops, connectedAt, readable } or null

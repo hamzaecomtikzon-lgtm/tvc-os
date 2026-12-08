@@ -1,0 +1,176 @@
+/*
+ * Flagged messages: the alert in the Moderator Chat, the moderator's decision, and the audit trail.
+ *
+ * The bot never deletes a message, warns, mutes or bans anyone. A flag only tells the moderators what was
+ * seen and what the bot suggests; a person decides. Decisions can be made with the buttons under the alert
+ * in Discord (interactions.js) or in the dashboard (routes/chat.js); both end up in decide() below, which
+ * lets exactly one decision through per flag.
+ */
+import { createHash } from "node:crypto";
+import { store } from "../store.js";
+import { discord } from "../discord.js";
+import * as audit from "../audit.js";
+import { quietText } from "../jobs/shared.js";
+import { fail } from "../routes/http.js";
+import { chatDb } from "./db.js";
+import { CATEGORIES } from "./prompt.js";
+import { riskRank } from "./settings.js";
+
+const RISK_LABEL = { low: "🟢 Low", medium: "🟡 Medium", high: "🟠 High", critical: "🔴 Critical" };
+const DONE = { approved: "✅ Approved", edited: "✏️ Edited and sent", rejected: "🚫 Response rejected", dismissed: "🗑️ Dismissed" };
+const STATUS = { approve: "approved", edit: "edited", reject: "rejected", dismiss: "dismissed" };
+/** Categories where the same text from the same person within a few minutes is one alert, not many. */
+const FLOODS = new Set(["spam", "scam", "suspicious_link", "promotion"]);
+const quote = (t, n) => quietText(String(t || "").slice(0, n)).split("\n").map((l) => "> " + l).join("\n");
+const urlOf = (f) => `https://discord.com/channels/${f.guild_id}/${f.channel_id}/${f.message_id}`;
+
+/** Tell open dashboards that the flag list changed (a tiny document; the flags themselves are fetched). */
+function signal(ns, gid) {
+  store.set(ns, "chatmod/" + gid, { guild: gid, open: chatDb.openFlags(ns, gid), at: new Date().toISOString() });
+}
+
+/** A flag as the dashboard shows it. */
+export function flagView(f) {
+  return {
+    id: f.id, status: f.status === "deciding" ? "open" : f.status, risk: f.risk, category: f.category, categoryLabel: CATEGORIES[f.category] || f.category,
+    reason: f.reason, suggestion: f.suggestion || "", actionHint: f.action_hint || "", autoSent: !!f.auto_sent, source: f.source,
+    user: { id: f.user_id, username: f.username, name: f.display_name },
+    content: f.content, context: JSON.parse(f.context || "[]"), channelId: f.channel_id, channelName: f.channel_name || "", messageUrl: urlOf(f),
+    createdAt: f.created_at, decidedAt: f.decided_at, decidedBy: f.decided_by, decidedVia: f.decided_via, responseText: f.response_text || "",
+  };
+}
+
+/** The alert as posted in the Moderator Chat. */
+function alertText(f) {
+  const ctx = JSON.parse(f.context || "[]");
+  const lines = [
+    `🚩 **Flagged message in <#${f.channel_id}>** · ${RISK_LABEL[f.risk]} risk · ${CATEGORIES[f.category] || f.category}`,
+    `**Member:** ${quietText(f.display_name)} (@${f.username} · ID \`${f.user_id}\`)`,
+    `**Message:**\n${quote(f.content, 700)}`,
+    `**Link:** ${urlOf(f)}`,
+    `**Why it was flagged:** ${quietText(f.reason)}`,
+    ctx.length ? `**Before it:**\n${ctx.map((c) => quote(`${c.from}: ${c.text}`, 160)).join("\n")}` : "",
+    f.action_hint ? `**Recommended action:** ${quietText(f.action_hint)}` : "",
+    f.suggestion ? `**${f.auto_sent ? "The bot replied" : "Suggested reply"}:**\n${quote(f.suggestion, 900)}` : "",
+  ];
+  if (f.status === "open" || f.status === "deciding") lines.push(f.auto_sent ? "_Sent without approval because human approval is off for low-risk flags._" : "_Nothing was deleted and nobody was warned: what happens next is your call._");
+  else lines.push(`**${DONE[f.status] || f.status}** by ${quietText(f.decided_by || "a moderator")}${f.decided_via === "dashboard" ? " (in the dashboard)" : ""}${f.response_text && f.status !== "approved" ? `\n${quote(f.response_text, 900)}` : ""}`);
+  return lines.filter(Boolean).join("\n").slice(0, 1990);
+}
+
+function buttons(f) {
+  if (f.status !== "open") return [];
+  const b = (action, label, style) => ({ type: 2, style, label, custom_id: `kf:${action}:${f.id}` });
+  const row = f.auto_sent ? [b("dismiss", "Mark as reviewed", 2)]
+    : f.suggestion ? [b("approve", "Approve & send", 3), b("edit", "Edit & send", 1), b("reject", "Reject response", 2), b("dismiss", "Dismiss flag", 2)]
+    : [b("edit", "Write a response", 1), b("dismiss", "Dismiss flag", 2)];
+  return [{ type: 1, components: row }];
+}
+
+/** Bring the alert in Discord up to date with the flag (after a decision, or once the bot's reply went out). */
+async function refreshAlert(ns, id) {
+  const f = chatDb.flag(ns, id);
+  if (!f?.mod_message_id) return;
+  await discord.edit(f.mod_channel_id, f.mod_message_id, { content: alertText(f), components: buttons(f), allowed_mentions: { parse: [] } }).catch(() => null);
+}
+
+/**
+ * Flag a message for the moderators. `m` is the stored message row; `f`: { category, risk, reason, suggestion,
+ * action, source ("rules" | "ai"), autoSent }. Returns the flag row, or null when it isn't worth an alert at the
+ * workspace's moderation sensitivity, or this message (or the same flood) is already flagged. Never throws.
+ */
+export async function raiseFlag(ns, g, s, m, f) {
+  try {
+    const always = f.category === "needs_human";
+    if (!s.detect && !always && f.category !== "uncertain") return null;
+    if (!always && riskRank(f.risk) < riskRank(s.minRisk)) return null;
+    const before = chatDb.recent(ns, m.channel_id, m.at - 30 * 60_000, 12).filter((x) => x.at <= m.at && x.message_id !== m.message_id).slice(-5)
+      .map((x) => ({ from: x.who === 2 ? "Bot" : x.author_name, text: x.content.slice(0, 200) }));
+    const row = chatDb.addFlag(ns, {
+      guild: g.guildId, channel: m.channel_id, channelName: g.channels?.find((c) => c.id === m.channel_id)?.name || "", messageId: m.message_id,
+      userId: m.author_id, username: m.username || m.author_name, displayName: m.author_name, content: m.content, context: before,
+      category: f.category, risk: f.risk, reason: f.reason, suggestion: f.suggestion, actionHint: f.action, source: f.source, autoSent: f.autoSent,
+      dedupe: FLOODS.has(f.category) ? createHash("sha1").update(m.author_id + "|" + m.content.trim().toLowerCase()).digest("hex") : null,
+    });
+    if (!row) return null;
+    audit.log(ns, audit.BOT, {
+      category: "moderation", action: "flag.raise", target: "flag:" + row.id, label: `${row.display_name} · ${CATEGORIES[row.category]}`,
+      summary: `Flagged a message from ${row.display_name} in #${row.channel_name || "general chat"} for the moderators: ${row.reason}`,
+      details: { risk: row.risk, category: row.category, userId: row.user_id, messageUrl: urlOf(row), source: row.source },
+    });
+    if (s.flagChannel) {
+      const sent = await discord.send(s.flagChannel, alertText(row), { mentions: "none", components: buttons(row) }).catch((e) => (console.error("[chat flags]", e.message), null));
+      if (sent?.id) chatDb.flagPosted(ns, row.id, s.flagChannel, sent.id);
+    }
+    signal(ns, g.guildId);
+    return chatDb.flag(ns, row.id);
+  } catch (e) {
+    console.error("[chat flags]", e.message);
+    return null;
+  }
+}
+
+/** The bot's own reply to a low-risk flag went out (human approval is off): show it on the alert. */
+export async function flagAnswered(ns, id, text, messageId) {
+  chatDb.flagAutoSent(ns, id, text, messageId);
+  await refreshAlert(ns, id);
+}
+
+/**
+ * A moderator's decision on a flag: approve (send the suggested reply), edit (send `text` instead), reject (send
+ * nothing) or dismiss (not a problem). `actor` is an audit actor; `via` is "discord" or "dashboard". The caller
+ * has already checked that this person may moderate. Only the first decision on a flag goes through.
+ */
+export async function decide(ns, id, action, { text = "", actor, via }) {
+  const f = chatDb.flag(ns, Number(id));
+  if (!f) throw fail(404, "That flag doesn’t exist.", "not_found");
+  if (!Object.hasOwn(STATUS, action)) throw fail(400, "Unknown action.");
+  const taken = () => fail(409, `This flag was already handled${f.decided_by ? " by " + f.decided_by : ""}.`, "already_decided");
+  if (f.status !== "open") throw taken();
+  let body = "";
+  if (action === "approve") {
+    if (f.auto_sent) throw fail(409, "The bot already replied to this one.", "already_sent");
+    body = String(f.suggestion || "").trim();
+    if (!body) throw fail(400, "There’s no suggested response to approve. Write one instead.", "no_suggestion");
+  } else if (action === "edit") {
+    body = String(text || "").trim().slice(0, 1900);
+    if (!body) throw fail(400, "Write the response first.", "empty", "text");
+  }
+  if (!chatDb.flagClaim(ns, f.id, actor.name)) throw taken();
+  let sent = null;
+  if (body) {
+    try {
+      sent = await discord.send(f.channel_id, body, { replyTo: f.message_id, mentions: "none", nonce: "kf" + f.id });
+    } catch (e) {
+      chatDb.flagRelease(ns, f.id);
+      throw fail(502, "Couldn’t post the response in Discord: " + e.message, "discord_failed");
+    }
+    // The bot's context for later conversations includes what a moderator had it say.
+    if (sent?.id) chatDb.addMessage(ns, { id: sent.id, channel: f.channel_id, authorId: "bot", author: "Bot", who: 2, text: body.slice(0, 800), replyTo: f.message_id, replyName: f.display_name, at: Date.now() });
+  }
+  const status = STATUS[action];
+  chatDb.flagDone(ns, f.id, status, via, body, sent?.id);
+  const did = { approved: "Approved the suggested reply to", edited: "Edited and sent a reply to", rejected: "Rejected the suggested reply to", dismissed: "Dismissed the flag on" }[status];
+  audit.log(ns, actor, {
+    category: "moderation", action: "flag." + status, target: "flag:" + f.id, label: `${f.display_name} · ${CATEGORIES[f.category] || f.category}`,
+    summary: `${did} ${f.display_name}’s flagged message in #${f.channel_name || "general chat"} (${f.risk} risk)`,
+    details: { risk: f.risk, category: f.category, userId: f.user_id, messageUrl: urlOf(f), reason: f.reason, ...(body ? { response: body.slice(0, 600) } : {}) },
+    ...(via === "dashboard" ? {} : { platform: "Discord" }),
+  });
+  await refreshAlert(ns, f.id);
+  signal(ns, f.guild_id);
+  return flagView(chatDb.flag(ns, f.id));
+}
+
+/** Someone without the right to moderate tried to act on a flag: refused, and written down. */
+export function deniedAttempt(ns, f, name) {
+  audit.log(ns, audit.discordActor(name), {
+    category: "moderation", action: "flag.denied", target: "flag:" + f.id, label: `${f.display_name} · ${CATEGORIES[f.category] || f.category}`,
+    summary: `Tried to act on a flagged message without moderator permission. Nothing was changed`,
+  });
+}
+
+/** Open flags (most urgent first) and the recent decisions, for the dashboard. */
+export function listFlags(ns, gid) {
+  return { open: chatDb.flags(ns, gid, false).map(flagView), history: chatDb.flags(ns, gid, true).map(flagView) };
+}

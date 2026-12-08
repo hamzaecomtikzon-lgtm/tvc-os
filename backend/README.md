@@ -37,7 +37,15 @@ Until then the button is shown but tells the person that Google sign-in isn't se
 
 ## Optional: general chat manager
 
-Add `ANTHROPIC_API_KEY=...` to `backend/.env`. Without it the chat manager stays silent and everything else works.
+Add `ANTHROPIC_API_KEY=...` to `backend/.env`. Without it the chat manager stays silent and everything else works
+(obvious scams and threats are still flagged to moderators by plain rules). `ANTHROPIC_CHAT_MODEL` optionally sets a
+faster model just for the chat manager.
+
+The chat manager lives in `src/chat/`: `engine.js` (the flow: sort each message, wait, decide, send), `prefilter.js`
+(rules that run before any AI call), `prompt.js` (what the model is asked, and the checks on its answer), `flags.js` and
+`interactions.js` (alerts in the Moderator Chat and moderators' decisions), `settings.js` and `db.js` (three SQLite
+tables: `chat_messages`, `chat_pending`, `chat_flags`, created on start). Test it with `npm run test:chat`: it runs the
+real backend against a fake Discord and a fake AI, on a temporary database.
 
 ## What is live and what is sample data
 
@@ -66,7 +74,8 @@ sqlite3 backend/data/kreo.db "SELECT email, role FROM users"
 ```
 
 Document paths: `workspace/main`, `discord/<server>`, `members/<server>`, `config/<server>`, `automations/<server>`,
-`custom/<id>`, `onboarding/<server>`, `scoring/<server>`, `drafts/<id>`, `dms/<discord user>`, `activity/<server>_<date>`.
+`custom/<id>`, `onboarding/<server>`, `scoring/<server>`, `drafts/<id>`, `dms/<discord user>`, `activity/<server>_<date>`,
+`chatmod/<server>` (how many flagged chat messages are open; the flags themselves are in the `chat_flags` table).
 
 ## Files
 

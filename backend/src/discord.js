@@ -192,19 +192,29 @@ const client = {
 
   /**
    * Post text to a channel (split at Discord's 2,000-character limit). Returns the last message.
-   * `replyTo` is a message id in the same channel to answer.
+   * `replyTo` is a message id in the same channel to answer. `mentions: "none"` pings nobody (used for
+   * AI-written text). `nonce` makes a retry of the same send return the first message instead of posting
+   * it twice. `components` (buttons) go on the last part.
    */
-  async send(channelId, text, { replyTo } = {}) {
+  async send(channelId, text, { replyTo, mentions, nonce, components } = {}) {
     let last = null;
-    for (const content of chunks(String(text), 2000)) {
+    const parts = chunks(String(text), 2000);
+    for (const [i, content] of parts.entries()) {
       last = await call("POST", `/channels/${channelId}/messages`, {
         content,
-        allowed_mentions: { parse: ["users", "everyone"], replied_user: false },
-        ...(replyTo && !last ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
+        allowed_mentions: mentions === "none" ? { parse: [], replied_user: false } : { parse: ["users", "everyone"], replied_user: false },
+        ...(replyTo && !i ? { message_reference: { message_id: replyTo, fail_if_not_exists: false } } : {}),
+        ...(nonce ? { nonce: `${nonce}-${i}`.slice(0, 25), enforce_nonce: true } : {}),
+        ...(components && i === parts.length - 1 ? { components } : {}),
       });
     }
     return last;
   },
+
+  /** Show "typing…" in a channel for a few seconds. Never throws. */
+  typing: (channelId) => call("POST", `/channels/${channelId}/typing`).catch(() => null),
+  /** Change one of the bot's own messages (`body` is Discord's message edit object). */
+  edit: (channelId, messageId, body) => call("PATCH", `/channels/${channelId}/messages/${messageId}`, body),
 
   /**
    * Post images (PNG buffers) to a channel, with optional text. `files` is `[{ name, data }]`, up to 10.

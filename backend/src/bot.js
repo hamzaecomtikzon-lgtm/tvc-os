@@ -1,12 +1,14 @@
 /*
  * What the bot does with live Discord events: counts community activity,
  * welcomes new members by DM and records their answers, keeps the DM inbox,
- * lets moderators approve drafts with a reaction or a typed reply (now or spaced out), and answers the general chat.
+ * lets moderators approve drafts with a reaction or a typed reply (now or spaced out), and hands the general
+ * chat to the chat manager (chat/engine.js).
  */
 import { store } from "./store.js";
 import { discord, dmRefusal, inWorkspace, memberRow } from "./discord.js";
 import { botReady } from "./brandBots.js";
-import { ai } from "./ai.js";
+import * as chat from "./chat/engine.js";
+import { onInteraction } from "./chat/interactions.js";
 import { ymd } from "./dates.js";
 import { approveDrafts, autosOf, cfgOf, obOf, reviewable, startJob, tellMods } from "./jobs.js";
 import * as audit from "./audit.js";
@@ -68,13 +70,14 @@ function userRow(doc, g, member, user) {
 }
 
 const lastCounted = new Map(); // guild|user → time of the last message that scored
-const recent = new Map(); // channel → last few messages, for the chat manager's context
 const voice = new Map(); // guild|user → time they joined a voice channel
 
 function onGuildMessage(d) {
   const ns = nsOf(d.guild_id);
   const g = ns && guildOf(ns, d.guild_id);
-  if (!g || d.author?.bot || d.webhook_id) return;
+  if (!g) return;
+  // Bots and webhooks count for nothing; the chat manager only keeps what they said as context (it never answers them).
+  if (d.author?.bot || d.webhook_id) return chat.onMessage(ns, g, d).catch((e) => console.error("[chat manager]", e.message));
   const sc = store.get(ns, "scoring/" + d.guild_id) || {};
   const ch = g.channels.find((c) => c.id === d.channel_id);
   const key = d.guild_id + "|" + d.author.id;
@@ -94,11 +97,8 @@ function onGuildMessage(d) {
       doc.replyTimes.push(Math.max(1, Math.round((Date.parse(d.timestamp) - Date.parse(ref.timestamp)) / 1000)));
     }
   });
-  const log = recent.get(d.channel_id) || [];
-  if (d.content) log.push({ who: d.member?.nick || d.author.global_name || d.author.username, text: d.content.slice(0, 400) });
-  recent.set(d.channel_id, log.slice(-8));
   if (d.channel_id === cfgOf(ns, d.guild_id).modChannel) return modReply(ns, g, d).catch((e) => console.error("[approvals]", e.message));
-  return chatManager(ns, g, d).catch((e) => console.error("[chat manager]", e.message));
+  return chat.onMessage(ns, g, d).catch((e) => console.error("[chat manager]", e.message));
 }
 
 function onReaction(d) {
@@ -435,36 +435,6 @@ export async function sendReminders() {
   }
 }
 
-/* ---------- general chat manager ---------- */
-const replies = new Map(); // guild|date → replies sent today
-
-async function chatManager(ns, g, d) {
-  const s = autosOf(ns, g.guildId).general_chat;
-  if (!s?.enabled || s.channel !== d.channel_id || !ai.configured() || !d.content) return;
-  if (!store.get(ns, "workspace/main")?.done) return;
-  const me = (await discord.info()).bot?.id;
-  const mentioned = (d.mentions || []).some((m) => m.id === me);
-  const mode = s.replyTo || "questions";
-  if (mode === "mentions" ? !mentioned : mode === "questions" ? !mentioned && !d.content.includes("?") : false) return;
-  const key = g.guildId + "|" + ymd(new Date());
-  if ((replies.get(key) || 0) >= (s.dailyCap || 300)) return;
-  replies.set(key, (replies.get(key) || 0) + 1);
-
-  const cfg = cfgOf(ns, g.guildId);
-  const author = d.member?.nick || d.author.global_name || d.author.username;
-  const owner = store.owner(ns);
-  const out = await ai.chatReply({
-    brand: owner?.brand || g.guildName, server: g.guildName, botName: cfg.botName || g.botName,
-    voice: [cfg.tone, s.voice].filter(Boolean).join(" "), escalate: s.escalate,
-    history: (recent.get(d.channel_id) || []).slice(0, -1), author, message: d.content,
-  });
-  if (out.action === "reply" && out.text) await discord.send(d.channel_id, out.text, { replyTo: d.id });
-  else if (out.action === "escalate") {
-    await tellMods(ns, g.guildId, `⚠️ **${author}** needs a person in <#${d.channel_id}>: ${out.text || d.content.slice(0, 300)}\nhttps://discord.com/channels/${g.guildId}/${d.channel_id}/${d.id}`);
-    await discord.react(d.channel_id, d.id, ["👀"]);
-  }
-}
-
 /**
  * Entry point for gateway events. `via` is the workspace whose own bot heard it. Each server belongs to one
  * workspace and is handled only by that workspace's bot, so nothing is handled twice or by the wrong bot.
@@ -476,6 +446,10 @@ export function onEvent(type, d, via = null) {
     if (owner !== via) return;
   }
   if (type === "MESSAGE_CREATE") return d.guild_id ? onGuildMessage(d) : onDm(d, via);
+  // The general chat manager (chat/): edits and deletions keep its context right; button presses are moderators deciding on flags.
+  if (type === "MESSAGE_UPDATE" && d.guild_id) return chat.onEdit(via, d);
+  if (type === "MESSAGE_DELETE" && d.guild_id) return chat.onDelete(via, d);
+  if (type === "INTERACTION_CREATE") return onInteraction(via, d);
   if (type === "MESSAGE_REACTION_ADD") return onReaction(d);
   if (type === "GUILD_MEMBER_ADD") return onMemberAdd(d);
   if (type === "GUILD_MEMBER_REMOVE") return onMemberRemove(d);

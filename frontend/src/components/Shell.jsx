@@ -46,7 +46,7 @@ SECTION.pricing = "Workspace";
 const SETTINGS_TABS = { workspace: "Workspace", bot: "Bot & server", channels: "Channels", crm: "CRM & data", team: "Team", notifications: "Notifications", billing: "Plan & billing" };
 const OB_TABS = { inbox: "Inbox", questions: "Questions", responses: "Responses" };
 const KB_LABELS = { overview: "Overview", creators: "Creator database", invite: "Invite creators", messages: "Messages", bots: "Customer bots", payments: "Payment integrations" };
-const AP_TABS = { pending: "Waiting on you", posted: "Posted", rejected: "Rejected" };
+const AP_TABS = { pending: "Waiting on you", flagged: "Flagged messages", posted: "Posted", rejected: "Rejected" };
 
 /** One or two sentences per page for the help menu. */
 const PAGE_HELP = {
@@ -54,7 +54,7 @@ const PAGE_HELP = {
   analytics: "Community analytics shows what creators do in your Discord. Overall (CRM) shows your whole TikTok Shop program. Use the date range at the top right.",
   "creator-search": "Search three places from one bar: Discord (people in your server), KREO (creators who joined KREO) and TikTok (every creator on TikTok Shop, through Cruva). Ask in plain words (“skincare creators with 10k+ followers”), save anyone to a shortlist and message them: from your bot, through KREO, or as a TikTok Shop DM.",
   onboarding: "The welcome DM new members get, the questions it asks, and every DM conversation with creators. Unread replies are marked.",
-  approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”.",
+  approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”. Flagged messages are chat messages the AI sent to your moderators: approve, edit or reject its suggested reply.",
   automations: "Turn the bot’s automations on, pick their channels and times, or build your own.",
   "automation-builder": "Describe a custom automation in plain words and the AI builder sets it up.",
   content: "Content ideas and videos from your creators.",
@@ -71,9 +71,9 @@ const MOD = isMac ? "⌘" : "Ctrl";
 
 function Side({ tab, open, close, collapsed }) {
   const app = useApp();
-  const { guild, botName, autos, customs, drafts, dms, user, go } = app;
+  const { guild, botName, autos, customs, drafts, dms, user, go, flagsOpen } = app;
   const badge = {
-    approvals: drafts.filter((d) => d.status === "pending").length,
+    approvals: drafts.filter((d) => d.status === "pending").length + flagsOpen,
     automations: AUTOS.filter((a) => autos[a.key]?.enabled).length + customs.filter((c) => c.on).length,
     onboarding: dms.filter((d) => d.unread).length + unreadOutreach(),
   };
@@ -247,11 +247,11 @@ function HelpMenu({ tab, onFind, onToggleSide }) {
 }
 
 function Topbar({ tab, onSide, collapsed, onFind }) {
-  const { user, drafts, dms, cfg, chName, go, conn, ws } = useApp();
+  const { user, drafts, dms, cfg, chName, go, conn, ws, flagsOpen } = useApp();
   const pending = drafts.filter((d) => d.status === "pending").length;
   const unread = dms.filter((d) => d.unread);
   const offline = ws.done && conn.discord.configured && conn.gateway.connected === false;
-  const count = pending + unread.length + (offline ? 1 : 0);
+  const count = pending + flagsOpen + unread.length + (offline ? 1 : 0);
   const signOut = () => {
     auth.signOut();
     location.hash = "#home";
@@ -270,6 +270,7 @@ function Topbar({ tab, onSide, collapsed, onFind }) {
             <>
               <div className="ph2"><b>Notifications</b></div>
               {pending > 0 && <button className="note" type="button" onClick={() => { close(); go("approvals", { ap: "pending" }); }}><span className="todo-i"><Ico name="check" /></span><div>{pending} draft{pending === 1 ? "" : "s"} waiting for approval<span>{cfg.modChannel ? "Also posted in #" + chName(cfg.modChannel) : "No approvals channel set"}</span></div></button>}
+              {flagsOpen > 0 && <button className="note" type="button" onClick={() => { close(); go("approvals", { ap: "flagged" }); }}><span className="todo-i"><Ico name="shield" /></span><div>{flagsOpen} flagged message{flagsOpen === 1 ? "" : "s"} need a moderator<span>From the general chat manager</span></div></button>}
               {unread.length > 0 && <button className="note" type="button" onClick={() => { close(); go("onboarding", { ob: "inbox", dm: unread[0].userId }); }}><span className="todo-i b"><Ico name="chat" /></span><div>{unread.length} creator DM{unread.length === 1 ? "" : "s"} need a reply<span>Latest from {unread[0].name}</span></div></button>}
               {offline && <button className="note" type="button" onClick={() => { close(); go("workspace", { set: "bot" }); }}><span className="todo-i"><Ico name="plug" /></span><div>The bot isn’t listening to Discord<span>{conn.gateway.error || "Reconnecting…"}</span></div></button>}
               {!count && <div className="empty"><b>All caught up</b>New drafts and DMs show up here.</div>}
