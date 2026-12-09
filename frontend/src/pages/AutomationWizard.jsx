@@ -22,16 +22,16 @@ const DOES = [
   ["eyeOff", "Stays silent when joining in isn’t needed."],
   ["book", "Follows a predefined SOP for your community."],
   ["users", "Supports different personas and your own custom rules."],
-  ["play", "Lets you test it with several fake creators before going live."],
-  ["shield", "Respects your human moderators and never talks over them."],
+  ["play", "Lets you test it with several fake creators."],
+  ["shield", "Respects your human moderators."],
   ["flame", "Flags risky or tricky questions for a moderator."],
-  ["spark", "Learns from moderator feedback once it’s approved."],
+  ["spark", "Learns from approved moderator feedback."],
 ];
 
 const HOW = [
-  ["hash", "Choose channels", "Pick where the AI listens and replies, and where flagged messages go."],
-  ["users", "Pick a persona", "Set its personality and tone, and add your community’s own rules."],
-  ["play", "Test with fake creators", "Try realistic conversations and check its answers before deploying."],
+  ["hash", "Choose channels", "Where the AI listens, replies and sends flags."],
+  ["users", "Pick a persona", "Its personality, tone and your own rules."],
+  ["play", "Test with fake creators", "Try real conversations before deploying."],
 ];
 
 export default function AutomationWizard() {
@@ -60,45 +60,52 @@ export default function AutomationWizard() {
       </ol>
 
       <div className="wz-main">
-        <section className="tile">
+        <div className="wz-left">
           <div className="sec-t">Choose automation type</div>
           <div className="wz-types" role="radiogroup" aria-label="Automation type">
             {TYPES.map((t) => (
-              <button key={t.key} type="button" role="radio" aria-checked={type === t.key} className={"wz-type" + (type === t.key ? " on" : "")} onClick={() => setType(t.key)}>
-                <span className="wz-ic"><Ico name={t.icon} /></span>
-                <span className="wz-tx"><b>{t.title}</b><span>{t.desc}</span>{!t.ready && <small>Coming soon</small>}</span>
-                <span className="wz-radio" aria-hidden="true">{type === t.key && <Ico name="check" />}</span>
+              <button key={t.key} type="button" role="radio" aria-checked={type === t.key} className={"wz-type" + (type === t.key ? " on" : "") + (t.ready ? "" : " soon")} onClick={() => setType(t.key)}>
+                <span className="wz-top">
+                  <span className="wz-ic"><Ico name={t.icon} /></span>
+                  {t.ready ? <span className="pill good">Available</span> : <span className="pill line">Coming soon</span>}
+                  <span className="wz-radio" aria-hidden="true">{type === t.key && <Ico name="check" />}</span>
+                </span>
+                <b>{t.title}</b>
+                <span className="wz-d">{t.desc}</span>
               </button>
             ))}
           </div>
-        </section>
 
-        <section className="tile">
+          <div className="sec-t" style={{ marginTop: 22 }}>How this setup works</div>
+          <div className="wz-how">
+            {HOW.map(([icon, title, text], i) => (
+              <div key={title} className="wz-how-i">
+                <span className="wz-n">{i + 1}</span>
+                <div><b><Ico name={icon} />{title}</b><span>{text}</span></div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <aside className="tile wz-side">
+          <div className="wz-sel">
+            <span className="wz-ic on"><Ico name={chosen.icon} /></span>
+            <div><span className="muted">Selected</span><b>{chosen.title}</b></div>
+          </div>
           <div className="sec-t">What this automation will do</div>
-          {chosen?.ready ? (
+          {chosen.ready ? (
             <ul className="wz-does">
               {DOES.map(([icon, text]) => <li key={text}><Ico name={icon} /><span>{text}</span></li>)}
             </ul>
           ) : (
-            <p className="muted">{chosen?.title} will get its own step-by-step setup soon. For now you can set it up from the Automations page, or describe it in your own words.</p>
+            <p className="muted wz-soon">{chosen.title} will get its own step-by-step setup soon. For now, set it up from the Automations page or describe it in your own words.</p>
           )}
-        </section>
-      </div>
-
-      <div className="sec-t" style={{ marginTop: 22 }}>How this setup works</div>
-      <div className="wz-how">
-        {HOW.map(([icon, title, text], i) => (
-          <div key={title} className="tile">
-            <span className="wz-ic"><Ico name={icon} /></span>
-            <b>{i + 1}. {title}</b>
-            <p className="muted">{text}</p>
+          <div className="wz-acts">
+            <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin} onClick={next}>Continue to Channel<Ico name="arrow" /></button>
+            <button className="btn" type="button" onClick={() => go("automations")}>Cancel</button>
           </div>
-        ))}
-      </div>
-
-      <div className="wz-foot">
-        <button className="btn" type="button" onClick={() => go("automations")}>Cancel</button>
-        <button className="btn primary" type="button" disabled={!chosen?.ready || !isAdmin} onClick={next}>Continue<Ico name="arrow" /></button>
+          {!chosen.ready && <p className="muted wz-hint">Select General Chat to continue.</p>}
+        </aside>
       </div>
     </div>
   );
