@@ -9,6 +9,10 @@ import { Ico, PageHead } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 
 const PREFERRED = "chat-mod";
+// Discord names often carry emoji or separators ("💬・chat-mod", "chat_mod"): compare letters and digits only.
+const bare = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The server's #chat-mod, if the synced channel list has it. Never a substitute channel. */
+export const findPreferred = (channels) => channels.find((c) => c.name === PREFERRED) || channels.find((c) => bare(c.name) === bare(PREFERRED)) || null;
 
 const USES = [
   "Answers community questions when it’s useful (product info, program rules, next steps).",
@@ -69,12 +73,22 @@ function ChannelPicker({ channels, value, onChange }) {
 }
 
 export default function ChannelStep({ type }) {
-  const { view, setView, channels, toast, isAdmin } = useApp();
+  const { view, setView, channels, toast, isAdmin, requestWait } = useApp();
   const wz = view.wz || {};
-  // A new setup starts on #chat-mod when the server has it; a choice made earlier is kept.
-  const [channel, setChannel] = useState(() => wz.channel || channels.find((c) => c.name === PREFERRED)?.id || "");
+  const preferred = findPreferred(channels);
+  // A choice the user made is kept; a new setup starts on #chat-mod when the server has it, and on nothing otherwise.
+  const [channel, setChannel] = useState(() => wz.channel || preferred?.id || "");
+  const [syncing, setSyncing] = useState(false);
   const chosen = channels.find((c) => c.id === channel);
+  // The channel list can arrive after this page opens: preselect #chat-mod then, unless someone already chose.
+  useEffect(() => { if (!channel && !wz.channel && preferred) setChannel(preferred.id); }, [channel, wz.channel, preferred]);
   const save = (patch) => setView({ wz: { ...wz, type: type.key, channel, ...patch } });
+  const pick = (id) => { setChannel(id); setView({ wz: { ...wz, type: type.key, channel: id } }); };
+  // Ask the bot for the server's current channels (the same sync Settings → Bot uses).
+  const refresh = async () => {
+    setSyncing(true);
+    try { await requestWait("sync", {}); toast("Channel list refreshed."); } catch (e) { toast(e?.message || "Couldn’t refresh the channel list."); } finally { setSyncing(false); }
+  };
 
   return (
     <div className="wz">
@@ -90,9 +104,16 @@ export default function ChannelStep({ type }) {
             <p className="muted wz-sub">Select the channel where this automation will run in your community.</p>
             <div className="wz-row">
               <label className="wz-lbl" htmlFor="wz-channel">General Chat channel</label>
-              <ChannelPicker channels={channels} value={channel} onChange={setChannel} />
+              <ChannelPicker channels={channels} value={channel} onChange={pick} />
             </div>
-            {!chosen && <p className="muted wz-note"><Ico name="help" />{channels.some((c) => c.name === PREFERRED) ? "Pick a channel to continue." : `#${PREFERRED} wasn’t found in your server. Pick another channel to continue.`}</p>}
+            {!preferred && channels.length > 0 && (
+              <div className="wz-note warn">
+                <Ico name="help" />
+                <span>#{PREFERRED} isn’t in the channel list KREO has for your Discord server. If you just created it, refresh the list. Otherwise pick another channel{chosen ? "" : " to continue"}.</span>
+                <button className="btn sm" type="button" disabled={syncing} onClick={refresh}><Ico name="redo" />{syncing ? "Refreshing…" : "Refresh list"}</button>
+              </div>
+            )}
+            {preferred && !chosen && <p className="muted wz-note"><Ico name="help" />Pick a channel to continue.</p>}
           </section>
 
           <section className="tile">

@@ -1,13 +1,19 @@
 /* Create a custom automation: step-by-step setup (pages/AutomationWizard.jsx). */
 
-/* Progress */
-.wz-steps { display: flex; gap: 6px; list-style: none; margin: 0 0 20px; padding: 0; }
-.wz-steps li { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-radius: var(--radius-full); color: var(--color-text-muted); }
-.wz-steps li + li::before { content: ""; flex: none; width: 14px; height: 1px; margin-left: -14px; background: var(--color-border-strong); }
-.wz-steps li.cur { background: var(--color-primary-tint); color: var(--color-primary-text); }
-.wz-steps .sn { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--color-border-strong); display: grid; place-items: center; font-family: var(--font-mono); font-size: var(--text-micro); background: var(--color-surface); }
-.wz-steps .cur .sn { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-foreground); }
+/* Progress: one white bar, six evenly spaced steps joined by lines (accent once a step is done) */
+.wz-steps { display: flex; align-items: center; list-style: none; margin: 0 0 20px; padding: 14px 20px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-card); }
+.wz-steps li { flex: 1 1 0; display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--color-text-muted); }
+.wz-steps li:last-child { flex: 0 0 auto; }
+.wz-steps li::after { content: ""; flex: 1; min-width: 16px; height: 2px; margin: 0 14px; border-radius: 2px; background: var(--color-border-strong); }
+.wz-steps li:last-child::after { display: none; }
+.wz-steps li.done::after { background: var(--color-primary); }
+.wz-steps li.done, .wz-steps li.cur { color: var(--color-heading); }
+.wz-steps .sn { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--color-border-strong); display: grid; place-items: center; font-family: var(--font-mono); font-size: var(--text-small); background: var(--color-surface); color: var(--color-text-muted); }
+.wz-steps .sn .ico { width: 14px; height: 14px; }
+.wz-steps .cur .sn { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-foreground); font-weight: 600; }
+.wz-steps .done .sn { background: var(--color-primary-tint); border-color: transparent; color: var(--color-primary); }
 .wz-steps .sl { font-size: var(--text-small); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wz-steps .cur .sl { font-weight: 600; }
 
 /* Layout: choices on the left, a summary with the actions that stays in view on the right */
 .wz-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
@@ -55,21 +61,17 @@
 .wz-hint { margin: -6px 0 0; font-size: var(--text-micro); text-align: center; }
 
 @media (max-width: 1100px) {
-  .wz-steps { flex-wrap: wrap; }
-  .wz-steps li { flex: 0 0 auto; }
-  .wz-steps li + li::before { display: none; }
+  .wz-steps { padding: 12px 14px; }
+  .wz-steps li:not(.cur) .sl { display: none; }
+  .wz-steps li::after { margin: 0 8px; }
   .wz-main { grid-template-columns: 1fr; }
   .wz-side { position: static; }
 }
 @media (max-width: 720px) {
   .wz-how { grid-template-columns: 1fr; }
-  .wz-steps li:not(.cur) .sl { display: none; }
 }
 
 /* ---------- shared: done steps, step counter ---------- */
-.wz-steps li.done { color: var(--color-heading); }
-.wz-steps .done .sn { background: var(--color-primary-tint); border-color: transparent; color: var(--color-primary); }
-.wz-steps .sn .ico { width: 13px; height: 13px; }
 .wz-count { background: var(--color-primary-tint); color: var(--color-primary-text); font-weight: 500; }
 
 /* ---------- page 2: channel ---------- */
@@ -124,3 +126,6 @@
   .wz-cards { grid-template-columns: 1fr; }
   .wz-row { grid-template-columns: 1fr; gap: 6px; }
 }
+
+.wz-note.warn span { flex: 1; }
+.wz-note .btn { flex: none; }
