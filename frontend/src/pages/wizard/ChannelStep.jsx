@@ -96,8 +96,17 @@ function Checks({ title, chosen, list }) {
 }
 
 export default function ChannelStep({ type }) {
-  const { view, setView, channels, isAdmin } = useApp();
+  const { view, setView, channels, isAdmin, requestWait, toast } = useApp();
   const wz = view.wz || {};
+  // The channel list is a stored snapshot of the server; this re-reads it from Discord with the existing sync job.
+  const [syncing, setSyncing] = useState(false);
+  const refresh = async () => {
+    setSyncing(true);
+    const r = await requestWait("sync", {});
+    setSyncing(false);
+    if (!r?.ok) toast(r?.error || "Couldn’t refresh channels from Discord.");
+  };
+  const RefreshBtn = <button className="btn sm wz-refresh" type="button" disabled={!isAdmin || syncing} title="Refresh channels from Discord" aria-label="Refresh channels from Discord" onClick={refresh}><Ico name="redo" className={syncing ? "ico wz-spin" : "ico"} /></button>;
   const valid = (id) => channels.some((c) => c.id === id);
   // Saved choices win; a new setup starts on #chat-mod for moderators and the server's general channel for creators.
   // Only real synced channels are offered, and the two can never be the same channel.
@@ -124,9 +133,9 @@ export default function ChannelStep({ type }) {
             <p className="muted wz-sub">Your private moderator channel: flagged questions, moderator conversations with the AI, response approvals and AI training from moderator guidance.</p>
             <div className="wz-row">
               <label className="wz-lbl" htmlFor="wz-modch2">Moderator Chat channel</label>
-              <ChannelPicker id="wz-modch2" channels={modOpts} value={modChannel} onChange={(id) => save({ modChannel: id })} />
+              <div className="wz-pick-row"><ChannelPicker id="wz-modch2" channels={modOpts} value={modChannel} onChange={(id) => save({ modChannel: id })} />{RefreshBtn}</div>
             </div>
-            {!chatMod && !mod && <p className="wz-note warn"><Ico name="help" /><span>We couldn’t find #chat-mod in your Discord server. Select an existing private moderator channel, such as #moderator or #moderator-only.</span></p>}
+            {!chatMod && !mod && <p className="wz-note warn"><Ico name="help" /><span>We couldn’t find #chat-mod in your Discord server. If you just created it, refresh the channels; otherwise select an existing private moderator channel, such as #moderator or #moderator-only.</span></p>}
           </section>
 
           <section className="tile">
@@ -134,7 +143,7 @@ export default function ChannelStep({ type }) {
             <p className="muted wz-sub">The community channel where the AI community manager talks with creators.</p>
             <div className="wz-row">
               <label className="wz-lbl" htmlFor="wz-channel">General Chat channel</label>
-              <ChannelPicker channels={generalOpts} value={channel} onChange={(id) => save({ channel: id })} />
+              <div className="wz-pick-row"><ChannelPicker channels={generalOpts} value={channel} onChange={(id) => save({ channel: id })} />{RefreshBtn}</div>
             </div>
             {!chosen && <p className="muted wz-note"><Ico name="help" />Pick a community channel, such as #general-chat or #general. It can’t be your Moderator Chat channel.</p>}
           </section>
