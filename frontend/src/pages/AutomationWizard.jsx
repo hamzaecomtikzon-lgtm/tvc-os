@@ -11,6 +11,7 @@ import ChannelStep from "./wizard/ChannelStep.jsx";
 import PersonaStep from "./wizard/PersonaStep.jsx";
 import PreviewStep from "./wizard/PreviewStep.jsx";
 import FlaggingStep from "./wizard/FlaggingStep.jsx";
+import ReviewStep, { loadDraft } from "./wizard/ReviewStep.jsx";
 
 const TYPES = [
   { key: "general_chat", icon: "chat", title: "General Chat", desc: "An AI community manager that answers creators in your general chat.", ready: true },
@@ -38,7 +39,7 @@ const HOW = [
 ];
 
 export default function AutomationWizard() {
-  const { view, setView, go, isAdmin, channels } = useApp();
+  const { view, setView, go, isAdmin, channels, user } = useApp();
   const [type, setType] = useState(view.wz?.type || "general_chat");
   const chosen = TYPES.find((t) => t.key === type);
   const step = view.wz?.step || 1;
@@ -47,19 +48,26 @@ export default function AutomationWizard() {
     if (!chosen?.ready) return;
     setView({ wz: { ...view.wz, type, step: 2 } });
   };
-  // Page 2 onwards (only General Chat has a setup journey so far). Page 3 isn't built yet, so it stays on Channel.
+  // Page 2 onwards (only General Chat has a setup journey so far).
   const saved = TYPES.find((t) => t.key === view.wz?.type);
+  // Opened from an Edit button on Review & Deploy: offer a way straight back, keeping the whole draft.
+  const back = view.wz?.fromReview && step < 6 && view.wz?.channel && (
+    <div className="wz-return"><Ico name="edit" /><span>Editing from Review &amp; Deploy. Your other settings are kept.</span><button className="btn sm primary" type="button" onClick={() => setView({ wz: { ...view.wz, type: view.wz.type || type, step: 6, fromReview: false } })}>Return to review<Ico name="arrow" /></button></div>
+  );
   if (step >= 3 && saved?.ready && view.wz?.channel) {
     const id = view.wz.channel;
     const channelName = id.startsWith("name:") ? id.slice(5) : channels.find((c) => c.id === id)?.name || "general-chat";
-    if (step >= 5) return <FlaggingStep type={saved} channelName={channelName} />; // page 6 isn't built yet
-    return step >= 4 ? <PreviewStep type={saved} channelName={channelName} /> : <PersonaStep type={saved} channelName={channelName} />;
+    if (step >= 6) return <ReviewStep type={saved} channelName={channelName} />;
+    const Step = step >= 5 ? FlaggingStep : step >= 4 ? PreviewStep : PersonaStep;
+    return <>{back}<Step type={saved} channelName={channelName} /></>;
   }
-  if (step >= 2 && saved?.ready) return <ChannelStep type={saved} />;
+  if (step >= 2 && saved?.ready) return <>{back}<ChannelStep type={saved} /></>;
+  const draft = !view.wz?.step && loadDraft(user?.brand);
 
   return (
-    <div className="wz">
+    <>{back}<div className="wz">
       <PageHead title="Create a custom automation" desc="Set up your community automation step by step.">
+        {draft?.wz?.channel && <button className="btn" type="button" title={"Saved in this browser " + new Date(draft.savedAt).toLocaleString()} onClick={() => setView({ wz: draft.wz })}><Ico name="redo" />Resume saved draft</button>}
         <button className="btn ghost" type="button" disabled={!isAdmin} onClick={() => go("automation-builder", { cb: null })}><Ico name="edit" />Describe it in your own words instead</button>
       </PageHead>
 
@@ -113,6 +121,6 @@ export default function AutomationWizard() {
           {!chosen.ready && <p className="muted wz-hint">Select General Chat to continue.</p>}
         </aside>
       </div>
-    </div>
+    </div></>
   );
 }

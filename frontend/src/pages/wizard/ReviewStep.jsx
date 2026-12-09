@@ -1,0 +1,201 @@
+/*
+ * Create a custom automation, page 6 of 6: review the draft and (later) deploy it.
+ * Every value comes from the wizard draft (view.wz). The Discord preview is read-only and reuses the Page 4 test
+ * conversation where it can. Nothing is activated, posted or saved to the workspace from this page: "Save draft"
+ * keeps a copy in this browser only, and "Save & deploy" waits for backend integration.
+ */
+import { useState } from "react";
+import { useApp } from "../../context/app.js";
+import { BotAvatar, Ico, PageHead } from "../../components/ui.jsx";
+import { WizardSteps } from "./WizardSteps.jsx";
+import { DEFAULT_PERSONA, PERSONAS, SAMPLE_QUESTION, SOP } from "./personaConfig.js";
+import { FAKE_CREATORS } from "./previewSim.js";
+import { FLAG_DEFAULTS } from "./FlaggingStep.jsx";
+
+/** Browser-only draft copy, until drafts can be saved to the workspace. */
+const draftKey = (brand) => "kreo.wz.draft:" + (brand || "");
+export function loadDraft(brand) {
+  try { return JSON.parse(localStorage.getItem(draftKey(brand)) || "null"); } catch { return null; }
+}
+function storeDraft(brand, wz) {
+  try { localStorage.setItem(draftKey(brand), JSON.stringify({ wz, savedAt: Date.now() })); return true; } catch { return false; }
+}
+
+const clock = (at) => "Today at " + new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const DEMO = {
+  chat: [{ name: "Marco", color: "#3ba55c", text: "Anyone down for a collab later this week?" }, { name: "Priya", color: "#f0b232", text: "I'm in! Let's plan it tomorrow 🙌" }],
+  risky: { name: "Riley", color: "#00a8fc", text: "Is it okay to use a popular song in my video, or could it get me in trouble?", reason: "Music rights question: needs a verified answer from your team." },
+};
+
+/** Pick one real exchange per behaviour from the Page 4 test, if the user produced one. */
+function fromTest(msgs) {
+  const creator = (id) => msgs.find((m) => m.id === id && m.kind === "creator");
+  const name = (m) => FAKE_CREATORS.find((c) => c.key === m.who) || { name: "Creator", color: "#5865f2" };
+  const ai = msgs.find((m) => m.kind === "ai" && creator(m.replyTo));
+  const quietAt = msgs.findIndex((m, i) => m.kind === "note" && !/moderator/i.test(m.text) && msgs[i - 1]?.kind === "creator");
+  const flag = msgs.find((m) => m.kind === "flag" && creator(m.replyTo));
+  return {
+    help: ai && { q: creator(ai.replyTo), who: name(creator(ai.replyTo)), a: ai },
+    quiet: quietAt > 0 && { q: msgs[quietAt - 1], who: name(msgs[quietAt - 1]), note: msgs[quietAt].text },
+    flag: flag && { q: creator(flag.replyTo), who: name(creator(flag.replyTo)), reason: flag.reason },
+  };
+}
+
+function Msg({ name, color, time, reply, bot, children }) {
+  return (
+    <div className="wz-dc-msg">
+      {bot ? <span className="wz-dc-av bot"><BotAvatar /></span> : <span className="wz-dc-av" style={{ background: color }}>{name[0]}</span>}
+      <div>
+        {reply && <span className="wz-dc-replying">↪ Replying to @{reply.name}: {reply.text.slice(0, 56)}{reply.text.length > 56 ? "…" : ""}</span>}
+        <div className="wz-dc-who"><b>{bot ? name : "@" + name}</b>{bot && <span className="wz-dc-app">APP</span>}<small>{time}</small></div>
+        <p>{children}</p>
+      </div>
+    </div>
+  );
+}
+const Label = ({ icon, text, test }) => <div className="wz-ex-label"><Ico name={icon} />{text}<span className="wz-rv-src">{test ? "From your test" : "Illustrative"}</span></div>;
+
+export default function ReviewStep({ type, channelName }) {
+  const { view, setView, channels, toast, botName, guild, user } = useApp();
+  const wz = view.wz || {};
+  const [sopOpen, setSopOpen] = useState(false);
+  const bot = botName || "KREO AI";
+  const server = guild?.guildName || user?.brand || "Your server";
+
+  const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
+  const rulesOn = (wz.rules || []).filter((r) => r.on).length;
+  const msgs = wz.preview?.msgs || [];
+  const tested = new Set(msgs.filter((m) => m.kind === "creator").map((m) => m.who)).size;
+  const f = { ...FLAG_DEFAULTS, ...wz.flagging };
+  const mod = channels.find((c) => c.id === f.modChannel && c.id !== wz.channel);
+  const modName = mod?.name;
+  const pending = wz.channel?.startsWith("name:");
+  const handoff = f.pauseOnMod ? (f.wait24 ? "Moderators first · AI reassesses after 24 hours if unresolved" : "Moderators first · AI doesn’t step in later") : "Off · AI may also reply after a moderator";
+
+  const go = (step) => setView({ wz: { ...wz, step, fromReview: step < 6 } });
+  const rows = [
+    { icon: "chat", label: "Automation type", value: type.title, step: 1 },
+    { icon: "hash", label: "Channel", value: "#" + channelName + (pending ? " (not found in your server yet)" : ""), step: 2 },
+    { icon: "users", label: "Persona", value: persona.name, step: 3 },
+    { icon: "lock", label: "Fixed SOP", value: "Fixed SOP applied to draft", sop: true },
+    { icon: "list", label: "Custom rules", value: rulesOn ? `${rulesOn} enabled rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", step: 3 },
+    { icon: "play", label: "Fake creator preview", value: tested ? `Tested with ${tested} creator${tested > 1 ? "s" : ""} · ${msgs.length} message${msgs.length > 1 ? "s" : ""}` : "Not tested yet", step: 4 },
+    { icon: "flame", label: "Flagging", value: "Risky questions flagged privately (required)", step: 5 },
+    { icon: "shield", label: "Moderator Chat", value: modName ? "#" + modName : "Not selected", step: 5 },
+    { icon: "calendar", label: "Moderator handoff", value: handoff, step: 5 },
+  ];
+  const checks = [
+    [!!wz.channel && !pending, pending ? `#${channelName} isn’t in your Discord server yet` : "General Chat channel selected" + (wz.channel ? ` (#${channelName})` : "")],
+    [!!persona, `Persona selected (${persona.name})`],
+    [!!wz.sop, "Fixed SOP assigned"],
+    [tested > 0, tested ? `Preview tested (${tested} creator${tested > 1 ? "s" : ""})` : "Preview not tested yet"],
+    [!!wz.flagging, wz.flagging ? "Flagging configured" : "Flagging not reviewed yet"],
+    [!!modName, modName ? `Moderator channel selected (#${modName})` : "Moderator channel not selected"],
+  ];
+
+  const t = fromTest(msgs);
+  const at = (n) => clock(new Date().setHours(14, n, 0, 0));
+  const saveDraft = () => {
+    if (storeDraft(user?.brand, { ...wz, step: 6, fromReview: false })) toast("Draft saved in this browser. Saving to your workspace comes with backend integration.");
+    else toast("Couldn’t save the draft: this browser blocks local storage.");
+  };
+
+  return (
+    <div className="wz">
+      <PageHead title="Create a custom automation" desc="Set up a General Chat automation step by step.">
+        <span className="pill wz-count">Step 6 of 6</span>
+      </PageHead>
+      <WizardSteps current={6} />
+
+      <div className="wz-rv">
+        <section className="tile wz-col">
+          <h3 className="wz-h">Review your General Chat automation</h3>
+          <p className="muted wz-sub">Double-check your setup and preview how it will behave.</p>
+          <ul className="wz-rv-rows">
+            {rows.map((r) => (
+              <li key={r.label}>
+                <span className="wz-ic soft"><Ico name={r.icon} /></span>
+                <div><b>{r.label}</b><span className={r.value.startsWith("Not") ? "muted" : ""}>{r.value}</span></div>
+                {r.sop
+                  ? <button className="btn ghost sm" type="button" aria-expanded={sopOpen} onClick={() => setSopOpen(!sopOpen)}>{sopOpen ? "Hide SOP" : "View SOP"}</button>
+                  : <button className="btn ghost sm" type="button" onClick={() => go(r.step)}>Edit</button>}
+                {r.sop && sopOpen && (
+                  <div className="wz-rv-sop"><span className="wz-req"><Ico name="lock" />Predefined · read-only</span><ol>{SOP.core.map((c) => <li key={c}>{c}</li>)}</ol></div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="sec-t" style={{ marginTop: 16 }}>Setup checklist</div>
+          <ul className="wz-rv-checks">
+            {checks.map(([ok, text]) => <li key={text} className={ok ? "ok" : ""}><Ico name={ok ? "check" : "help"} />{text}</li>)}
+            <li className="pend"><Ico name="server" />Live deployment: pending backend integration</li>
+          </ul>
+        </section>
+
+        <div className="wz-rv-right">
+          <section className="wz-dc wz-rv-dc" aria-label="Final behaviour preview">
+            <div className="wz-rv-top">
+              <div><h3>What this will look like live</h3><span>A read-only preview of how the AI behaves in #{channelName}.</span></div>
+              <span className="wz-dc-tag"><Ico name="eye" />Simulated preview – Not live</span>
+            </div>
+            <div className="wz-rv-discord">
+              <aside className="wz-rv-srv">
+                <div className="wz-rv-guild"><span>{server[0]}</span><b>{server}</b></div>
+                <small>TEXT CHANNELS</small>
+                <span className="on"><Ico name="hash" />{channelName}</span>
+                {modName && <span><Ico name="lock" />{modName}</span>}
+              </aside>
+              <div className="wz-rv-chat">
+                <div className="wz-dc-ch"><Ico name="hash" /><span>{channelName}</span></div>
+
+                <Label icon="chat" text="A · Helpful response" test={t.help} />
+                {t.help ? (
+                  <>
+                    <Msg name={t.help.who.name} color={t.help.who.color} time={clock(t.help.q.at)}>{t.help.q.text}</Msg>
+                    <Msg bot name={bot} time={clock(t.help.a.at)} reply={{ name: t.help.who.name, text: t.help.q.text }}>{t.help.a.text}</Msg>
+                  </>
+                ) : (
+                  <>
+                    <Msg name={SAMPLE_QUESTION.author.split(" ")[0]} color="#eb459e" time={at(14)}>{SAMPLE_QUESTION.text}</Msg>
+                    <Msg bot name={bot} time={at(15)} reply={{ name: SAMPLE_QUESTION.author.split(" ")[0], text: SAMPLE_QUESTION.text }}>{persona.sample}</Msg>
+                  </>
+                )}
+
+                <Label icon="eyeOff" text="B · Stays quiet" test={t.quiet} />
+                {t.quiet ? (
+                  <Msg name={t.quiet.who.name} color={t.quiet.who.color} time={clock(t.quiet.q.at)}>{t.quiet.q.text}</Msg>
+                ) : DEMO.chat.map((m, i) => <Msg key={m.name} name={m.name} color={m.color} time={at(27 + i)}>{m.text}</Msg>)}
+                <div className="wz-annot"><span className="wz-dc-tag">Simulator</span><b><Ico name="eyeOff" />{bot} stays quiet</b><span>{t.quiet ? t.quiet.note : "Casual conversation that doesn’t need the AI, so it stays out of it."}</span></div>
+
+                <Label icon="flame" text="C · Private flag" test={t.flag} />
+                {t.flag
+                  ? <Msg name={t.flag.who.name} color={t.flag.who.color} time={clock(t.flag.q.at)}>{t.flag.q.text}</Msg>
+                  : <Msg name={DEMO.risky.name} color={DEMO.risky.color} time={at(36)}>{DEMO.risky.text}</Msg>}
+                <div className="wz-annot flag"><span className="wz-dc-tag">Simulator · not visible to creators</span><b><Ico name="flame" />Flagged privately to {modName ? "#" + modName : "your Moderator Chat"}</b><span>{t.flag ? t.flag.reason : DEMO.risky.reason} No public reply.</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section className="tile wz-rv-info">
+            <span className="wz-ic soft"><Ico name="bolt" /></span>
+            <div>
+              <b>Automation will run in #{channelName}</b>
+              <span className="muted">After backend integration and a successful deployment, the AI will work in #{channelName} using:</span>
+              <div className="wz-rv-chips">
+                {[persona.name, "Fixed SOP", rulesOn ? `${rulesOn} custom rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", "Mandatory flagging", modName ? "#" + modName : "Moderator channel not set", f.pauseOnMod ? "Human moderator priority" : "Moderator priority off"].map((c) => <span key={c} className="pill line">{c}</span>)}
+              </div>
+            </div>
+            <span className="pill line wz-rv-status">Draft · not live</span>
+          </section>
+        </div>
+      </div>
+
+      <div className="wz-foot3 wz-rv-foot">
+        <button className="btn" type="button" onClick={() => go(5)}><Ico name="back" />Back</button>
+        <span className="muted wz-rv-hint"><Ico name="help" />You can change the persona later without rebuilding the SOP. Live deployment arrives with backend integration.</span>
+        <button className="btn" type="button" onClick={saveDraft}>Save draft</button>
+        <button className="btn primary" type="button" aria-disabled="true" title="Live deployment will be available after backend integration" onClick={() => toast("Live deployment will be available after backend integration. Nothing was activated or sent to Discord.")}><Ico name="bolt" />Save &amp; deploy</button>
+      </div>
+    </div>
+  );
+}

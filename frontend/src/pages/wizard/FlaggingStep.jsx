@@ -33,7 +33,7 @@ function Msg({ name, color, tag, time, children, bot }) {
 }
 
 export default function FlaggingStep({ type, channelName }) {
-  const { view, setView, channels, cfg, toast, isAdmin, botName } = useApp();
+  const { view, setView, channels, cfg, isAdmin, botName } = useApp();
   const wz = view.wz || {};
   const general = wz.channel;
   // The private moderator channel can never be the public General Chat channel.
@@ -142,7 +142,7 @@ export default function FlaggingStep({ type, channelName }) {
 
       <div className="wz-foot3">
         <button className="btn" type="button" onClick={() => save({ step: 4 })}><Ico name="back" />Back</button>
-        <button className="btn primary" type="button" disabled={!modChannel || !isAdmin} title={modChannel ? "" : "Pick a Moderator Chat channel first"} onClick={() => { save({ step: 6 }); toast("Flagging saved. Review & Deploy is the next step."); }}>Continue<Ico name="arrow" /></button>
+        <button className="btn primary" type="button" disabled={!modChannel || !isAdmin} title={modChannel ? "" : "Pick a Moderator Chat channel first"} onClick={() => save({ step: 6 })}>Continue<Ico name="arrow" /></button>
       </div>
     </div>
   );
