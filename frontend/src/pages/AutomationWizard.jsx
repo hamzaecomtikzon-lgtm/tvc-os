@@ -6,8 +6,8 @@
 import { useState } from "react";
 import { useApp } from "../context/app.js";
 import { Ico, PageHead } from "../components/ui.jsx";
-
-export const WIZARD_STEPS = ["Automation type", "Channel", "Persona & Rules", "Preview", "Flagging", "Deploy"];
+import { WizardSteps } from "./wizard/WizardSteps.jsx";
+import ChannelStep from "./wizard/ChannelStep.jsx";
 
 const TYPES = [
   { key: "general_chat", icon: "chat", title: "General Chat", desc: "An AI community manager that answers creators in your general chat.", ready: true },
@@ -38,12 +38,15 @@ export default function AutomationWizard() {
   const { view, setView, go, isAdmin } = useApp();
   const [type, setType] = useState(view.wz?.type || "general_chat");
   const chosen = TYPES.find((t) => t.key === type);
+  const step = view.wz?.step || 1;
 
   const next = () => {
     if (!chosen?.ready) return;
-    // Page 2 (Channel) is not built yet: the choice is saved for it.
     setView({ wz: { ...view.wz, type, step: 2 } });
   };
+  // Page 2 onwards (only General Chat has a setup journey so far). Page 3 isn't built yet, so it stays on Channel.
+  const saved = TYPES.find((t) => t.key === view.wz?.type);
+  if (step >= 2 && saved?.ready) return <ChannelStep type={saved} />;
 
   return (
     <div className="wz">
@@ -51,13 +54,7 @@ export default function AutomationWizard() {
         <button className="btn ghost" type="button" disabled={!isAdmin} onClick={() => go("automation-builder", { cb: null })}><Ico name="edit" />Describe it in your own words instead</button>
       </PageHead>
 
-      <ol className="wz-steps" aria-label="Setup progress">
-        {WIZARD_STEPS.map((s, i) => (
-          <li key={s} className={i === 0 ? "cur" : ""} aria-current={i === 0 ? "step" : undefined}>
-            <span className="sn">{i + 1}</span><span className="sl">{s}</span>
-          </li>
-        ))}
-      </ol>
+      <WizardSteps current={1} />
 
       <div className="wz-main">
         <div className="wz-left">
