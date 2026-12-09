@@ -39,7 +39,7 @@ function Msg({ avatar, name, app, time, children }) {
 }
 
 export default function PersonaStep({ type, channelName }) {
-  const { view, setView, toast, isAdmin, botName } = useApp();
+  const { view, setView, isAdmin, botName } = useApp();
   const wz = view.wz || {};
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
   const rules = wz.rules || [];
@@ -169,7 +169,7 @@ export default function PersonaStep({ type, channelName }) {
           </section>
 
           <div className="tile wz-acts">
-            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => { save({ step: 4, sop: SOP.version }); toast("Persona and rules saved. Interactive Preview is the next step."); }}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => save({ step: 4, sop: SOP.version })}>Continue<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => save({ step: 2 })}><Ico name="back" />Back</button>
           </div>
         </aside>
