@@ -73,7 +73,7 @@ function ChannelPicker({ channels, value, onChange }) {
 }
 
 export default function ChannelStep({ type }) {
-  const { view, setView, channels: synced, toast, isAdmin } = useApp();
+  const { view, setView, channels: synced, isAdmin } = useApp();
   const wz = view.wz || {};
   // #chat-mod is always offered. When the server's synced list doesn't have it yet it is listed by name
   // (no Discord id until it exists there), and its permissions show as not verified.
@@ -145,7 +145,7 @@ export default function ChannelStep({ type }) {
             {USES.map((u) => <li key={u}><Ico name="check" /><span>{u}</span></li>)}
           </ul>
           <div className="wz-acts">
-            <button className="btn primary" type="button" disabled={!chosen || !isAdmin} onClick={() => { save({ step: 3 }); toast("Channel saved. Persona & Rules is the next step."); }}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!chosen || !isAdmin} onClick={() => save({ step: 3 })}>Continue<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => save({ step: 1 })}><Ico name="back" />Back</button>
           </div>
         </aside>
