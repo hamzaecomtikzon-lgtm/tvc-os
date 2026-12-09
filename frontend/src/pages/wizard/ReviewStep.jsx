@@ -67,7 +67,7 @@ export default function ReviewStep({ type, channelName }) {
   const msgs = wz.preview?.msgs || [];
   const tested = new Set(msgs.filter((m) => m.kind === "creator").map((m) => m.who)).size;
   const f = { ...FLAG_DEFAULTS, ...wz.flagging };
-  const mod = channels.find((c) => c.id === f.modChannel && c.id !== wz.channel);
+  const mod = channels.find((c) => c.id === wz.modChannel && c.id !== wz.channel);
   const modName = mod?.name;
   const pending = wz.channel?.startsWith("name:");
   const handoff = f.pauseOnMod ? (f.wait24 ? "Moderators first · AI reassesses after 24 hours if unresolved" : "Moderators first · AI doesn’t step in later") : "Off · AI may also reply after a moderator";
@@ -81,7 +81,7 @@ export default function ReviewStep({ type, channelName }) {
     { icon: "list", label: "Custom rules", value: rulesOn ? `${rulesOn} enabled rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", step: 3 },
     { icon: "play", label: "Fake creator preview", value: tested ? `Tested with ${tested} creator${tested > 1 ? "s" : ""} · ${msgs.length} message${msgs.length > 1 ? "s" : ""}` : "Not tested yet", step: 4 },
     { icon: "flame", label: "Flagging", value: "Risky questions flagged privately (required)", step: 5 },
-    { icon: "shield", label: "Moderator Chat", value: modName ? "#" + modName : "Not selected", step: 5 },
+    { icon: "shield", label: "Moderator Chat", value: modName ? "#" + modName : "Not selected", step: 2 },
     { icon: "calendar", label: "Moderator handoff", value: handoff, step: 5 },
   ];
   const checks = [

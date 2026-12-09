@@ -379,3 +379,9 @@
 .wz-rv-foot .btn.primary[aria-disabled="true"] { opacity: 0.75; }
 @media (max-width: 1100px) { .wz-rv { grid-template-columns: 1fr; } }
 @media (max-width: 720px) { .wz-rv-discord { grid-template-columns: 1fr; } .wz-rv-srv { display: none; } .wz-rv-info { grid-template-columns: 1fr; } .wz-rv-foot { flex-wrap: wrap; } .wz-rv-hint { flex-basis: 100%; order: -1; } .wz-annot { margin-left: 0; } }
+
+/* Page 2 moderator + general channels, Page 5 carried-over channel */
+.wz-perm + .wz-perm { margin-top: 14px; }
+.wz-perm-t { display: block; margin-top: 10px; font-size: var(--text-small); }
+.wz-modch-sel { display: flex; align-items: center; gap: 8px; }
+.wz-modch-sel .pill .ico { width: 13px; height: 13px; vertical-align: -2px; }

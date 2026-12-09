@@ -33,19 +33,21 @@ function Msg({ name, color, tag, time, children, bot }) {
 }
 
 export default function FlaggingStep({ type, channelName }) {
-  const { view, setView, channels, cfg, isAdmin, botName } = useApp();
+  const { view, setView, channels, isAdmin, botName } = useApp();
   const wz = view.wz || {};
   const general = wz.channel;
   // The private moderator channel can never be the public General Chat channel.
   const options = channels.filter((c) => c.id !== general);
-  const pre = findPreferred(options)?.id || (cfg?.modChannel && cfg.modChannel !== general && options.some((c) => c.id === cfg.modChannel) ? cfg.modChannel : "");
+  // Chosen on Page 2 and shared through the draft (wz.modChannel); #chat-mod is only a fallback for older drafts.
+  const pre = findPreferred(options)?.id || "";
   const f = { ...FLAG_DEFAULTS, ...wz.flagging, flagRisky: true, sendToMod: true };
-  const modChannel = options.some((c) => c.id === f.modChannel) ? f.modChannel : pre;
+  const modChannel = options.some((c) => c.id === wz.modChannel) ? wz.modChannel : pre;
+  const [changing, setChanging] = useState(false);
   const mod = options.find((c) => c.id === modChannel);
   const modName = mod ? mod.name : "moderator-chat";
   const [demo, setDemo] = useState({ draft: "", editing: false, text: "", status: "waiting", rule: false });
 
-  const save = (patch) => setView({ wz: { ...wz, type: type.key, flagging: { ...f, modChannel, ...patch.flagging }, ...(patch.step ? { step: patch.step } : {}) } });
+  const save = (patch) => setView({ wz: { ...wz, type: type.key, modChannel: patch.modChannel || modChannel, flagging: { ...f, ...patch.flagging }, ...(patch.step ? { step: patch.step } : {}) } });
   const setFlag = (key, on) => save({ flagging: { [key]: on, ...(key === "pauseOnMod" && !on ? { wait24: false } : {}) } });
   const statusLabel = { waiting: "Waiting for review", approved: "Approved · would be posted as a reply in #" + channelName, rejected: "Rejected · nothing posted" }[demo.status];
 
@@ -75,8 +77,12 @@ export default function FlaggingStep({ type, channelName }) {
           </ul>
           <div className="wz-modch">
             <label className="wz-lbl" htmlFor="wz-modch">Moderator Chat channel</label>
-            <span className="muted">Where flagged questions are sent. It can’t be your General Chat channel (#{channelName}).</span>
-            <ChannelPicker id="wz-modch" channels={options} value={modChannel} onChange={(id) => save({ flagging: { modChannel: id } })} />
+            <span className="muted">Where flagged questions are sent, as chosen in the Channel step. It can’t be your General Chat channel (#{channelName}).</span>
+            {mod && !changing ? (
+              <div className="wz-modch-sel"><span className="pill line"><Ico name="hash" />{mod.name}</span><button className="btn ghost sm" type="button" onClick={() => setChanging(true)}>Change channel</button></div>
+            ) : (
+              <ChannelPicker id="wz-modch" channels={options} value={modChannel} onChange={(id) => { save({ modChannel: id }); setChanging(false); }} />
+            )}
           </div>
         </section>
 

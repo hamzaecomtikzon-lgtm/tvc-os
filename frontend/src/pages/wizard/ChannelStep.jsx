@@ -1,5 +1,6 @@
 /*
- * Create a custom automation, page 2 of 6: the channel General Chat runs in.
+ * Create a custom automation, page 2 of 6: the private Moderator Chat channel and the General Chat channel.
+ * Both are stored in the wizard draft (view.wz.modChannel, view.wz.channel) and shared with Pages 5 and 6.
  * Uses the Discord channels the app already synced. Permission details beyond "can post" are not known to the
  * dashboard yet, so they show as "Not verified" until the backend reports them.
  */
@@ -72,21 +73,42 @@ export function ChannelPicker({ channels, value, onChange, id = "wz-channel" }) 
   );
 }
 
+/** The community channel to suggest for General Chat: the first common name the server has. */
+const GENERAL_NAMES = ["general-chat", "general", "main-chat"];
+const findGeneral = (channels) => GENERAL_NAMES.map((n) => channels.find((c) => bare(c.name) === bare(n))).find(Boolean) || null;
+
+const MOD_CHECKS = (c) => {
+  const s = !c || typeof c.canPost !== "boolean" ? "unknown" : c.canPost ? "ok" : "bad";
+  return [["Bot can post flags here", s], ["Bot can read moderator guidance", s], ["Bot can send approval messages", s], ["Hidden from ordinary creators", "unknown"]];
+};
+
+function Checks({ title, chosen, list }) {
+  return (
+    <div className="wz-perm">
+      <b className="wz-perm-t">{title}{chosen && <span className="muted"> · #{chosen.name}</span>}</b>
+      <ul className="wz-checks">
+        {list.map(([label, state]) => (
+          <li key={label} className={state}><span className="wz-ck"><Ico name={ICON[state]} /></span><span>{label}</span><small>{chosen ? LABEL[state] : "—"}</small></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function ChannelStep({ type }) {
-  const { view, setView, channels: synced, isAdmin } = useApp();
+  const { view, setView, channels, isAdmin } = useApp();
   const wz = view.wz || {};
-  // #chat-mod is always offered. When the server's synced list doesn't have it yet it is listed by name
-  // (no Discord id until it exists there), and its permissions show as not verified.
-  const found = findPreferred(synced);
-  const channels = found ? synced : [{ id: "name:" + PREFERRED, name: PREFERRED, pending: true }, ...synced];
-  const preferred = found || channels[0];
-  // A choice the user made is kept; a new setup starts on #chat-mod.
-  const [channel, setChannel] = useState(() => wz.channel || preferred.id);
+  const valid = (id) => channels.some((c) => c.id === id);
+  // Saved choices win; a new setup starts on #chat-mod for moderators and the server's general channel for creators.
+  // Only real synced channels are offered, and the two can never be the same channel.
+  const chatMod = findPreferred(channels);
+  const modChannel = valid(wz.modChannel) ? wz.modChannel : chatMod && chatMod.id !== wz.channel ? chatMod.id : "";
+  const generalOpts = channels.filter((c) => c.id !== modChannel);
+  const channel = valid(wz.channel) && wz.channel !== modChannel ? wz.channel : findGeneral(generalOpts)?.id || "";
+  const modOpts = channels.filter((c) => c.id !== channel);
+  const mod = channels.find((c) => c.id === modChannel);
   const chosen = channels.find((c) => c.id === channel);
-  // The synced list can arrive after this page opens: move to the real #chat-mod then, unless someone already chose.
-  useEffect(() => { if (!wz.channel && channel !== preferred.id) setChannel(preferred.id); }, [channel, wz.channel, preferred.id]);
-  const save = (patch) => setView({ wz: { ...wz, type: type.key, channel, ...patch } });
-  const pick = (id) => { setChannel(id); setView({ wz: { ...wz, type: type.key, channel: id } }); };
+  const save = (patch) => setView({ wz: { ...wz, type: type.key, channel, modChannel, ...patch } });
 
   return (
     <div className="wz">
@@ -98,30 +120,37 @@ export default function ChannelStep({ type }) {
       <div className="wz-main">
         <div className="wz-left wz-stack">
           <section className="tile">
-            <h3 className="wz-h">Choose where this runs</h3>
-            <p className="muted wz-sub">Select the channel where this automation will run in your community.</p>
+            <div className="wz-mc-head"><h3 className="wz-h">Moderator Chat</h3><span className="pill good"><Ico name="lock" />Enabled · required</span></div>
+            <p className="muted wz-sub">Your private moderator channel: flagged questions, moderator conversations with the AI, response approvals and AI training from moderator guidance.</p>
+            <div className="wz-row">
+              <label className="wz-lbl" htmlFor="wz-modch2">Moderator Chat channel</label>
+              <ChannelPicker id="wz-modch2" channels={modOpts} value={modChannel} onChange={(id) => save({ modChannel: id })} />
+            </div>
+            {!chatMod && !mod && <p className="wz-note warn"><Ico name="help" /><span>We couldn’t find #chat-mod in your Discord server. Select an existing private moderator channel, such as #moderator or #moderator-only.</span></p>}
+          </section>
+
+          <section className="tile">
+            <h3 className="wz-h">General Chat</h3>
+            <p className="muted wz-sub">The community channel where the AI community manager talks with creators.</p>
             <div className="wz-row">
               <label className="wz-lbl" htmlFor="wz-channel">General Chat channel</label>
-              <ChannelPicker channels={channels} value={channel} onChange={pick} />
+              <ChannelPicker channels={generalOpts} value={channel} onChange={(id) => save({ channel: id })} />
             </div>
-            {!chosen && <p className="muted wz-note"><Ico name="help" />Pick a channel to continue.</p>}
+            {!chosen && <p className="muted wz-note"><Ico name="help" />Pick a community channel, such as #general-chat or #general. It can’t be your Moderator Chat channel.</p>}
           </section>
 
           <section className="tile">
             <h3 className="wz-h">Channel permissions check</h3>
-            <p className="muted wz-sub">{chosen ? <>What we know about the bot’s access to <b>#{chosen.name}</b>.</> : "Pick a channel to see the bot’s access."}</p>
-            <ul className="wz-checks">
-              {checksFor(chosen).map(([label, state]) => (
-                <li key={label} className={state}><span className="wz-ck"><Ico name={ICON[state]} /></span><span>{label}</span><small>{chosen ? LABEL[state] : "—"}</small></li>
-              ))}
-            </ul>
-            {chosen?.canPost === false && <p className="wz-note warn"><Ico name="shield" />The bot can’t post in #{chosen.name}. Give its role View Channel and Send Messages there in Discord, or pick another channel.</p>}
-            <p className="wz-note"><Ico name="help" />Flagged messages go to your moderator channel, which you’ll set in the Flagging step.</p>
+            <p className="muted wz-sub">What we know about the bot’s access. Anything we can’t confirm yet shows as Not verified.</p>
+            <Checks title="General Chat" chosen={chosen} list={checksFor(chosen)} />
+            <Checks title="Moderator Chat" chosen={mod} list={MOD_CHECKS(mod)} />
+            {[chosen, mod].filter((c) => c?.canPost === false).map((c) => <p key={c.id} className="wz-note warn"><Ico name="shield" />The bot can’t post in #{c.name}. Give its role View Channel and Send Messages there in Discord, or pick another channel.</p>)}
+            {mod && <p className="wz-note"><Ico name="lock" />Make sure #{mod.name} is private: only moderators and the bot should see it.</p>}
           </section>
 
           <section className="tile">
             <h3 className="wz-h">How replies will work here</h3>
-            <p className="muted wz-sub">How the automation will behave in {chosen ? "#" + chosen.name : "this channel"}.</p>
+            <p className="muted wz-sub">How the automation will behave in {chosen ? "#" + chosen.name : "your General Chat"}.</p>
             <div className="wz-cards">
               {HOW.map(([icon, title, text]) => (
                 <div key={title} className="wz-card"><span className="wz-ic soft"><Ico name={icon} /></span><div><b>{title}</b><span>{text}</span></div></div>
@@ -137,15 +166,20 @@ export default function ChannelStep({ type }) {
             <div><span className="muted">Automation type</span><b>{type.title}</b></div>
           </div>
           <div className="wz-sum">
-            <span className="wz-ic soft"><Ico name="hash" /></span>
-            <div><span className="muted">Channel</span><b>{chosen ? "#" + chosen.name : "Not selected yet"}</b></div>
+            <span className="wz-ic soft"><Ico name="shield" /></span>
+            <div><span className="muted">Moderator Chat</span><b>{mod ? "#" + mod.name : "Not selected yet"}</b></div>
           </div>
-          <div className="sec-t">How this channel will be used</div>
+          <div className="wz-sum">
+            <span className="wz-ic soft"><Ico name="hash" /></span>
+            <div><span className="muted">General Chat</span><b>{chosen ? "#" + chosen.name : "Not selected yet"}</b></div>
+          </div>
+          <div className="sec-t">How these channels will be used</div>
           <ul className="wz-does">
             {USES.map((u) => <li key={u}><Ico name="check" /><span>{u}</span></li>)}
+            <li><Ico name="check" /><span>Sends flagged messages to Moderator Chat for review and approval.</span></li>
           </ul>
           <div className="wz-acts">
-            <button className="btn primary" type="button" disabled={!chosen || !isAdmin} onClick={() => save({ step: 3 })}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!chosen || !mod || !isAdmin} title={!mod ? "Select a Moderator Chat channel first" : !chosen ? "Select a General Chat channel first" : ""} onClick={() => save({ step: 3 })}>Continue<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => save({ step: 1 })}><Ico name="back" />Back</button>
           </div>
         </aside>
