@@ -73,22 +73,20 @@ function ChannelPicker({ channels, value, onChange }) {
 }
 
 export default function ChannelStep({ type }) {
-  const { view, setView, channels, toast, isAdmin, requestWait } = useApp();
+  const { view, setView, channels: synced, toast, isAdmin } = useApp();
   const wz = view.wz || {};
-  const preferred = findPreferred(channels);
-  // A choice the user made is kept; a new setup starts on #chat-mod when the server has it, and on nothing otherwise.
-  const [channel, setChannel] = useState(() => wz.channel || preferred?.id || "");
-  const [syncing, setSyncing] = useState(false);
+  // #chat-mod is always offered. When the server's synced list doesn't have it yet it is listed by name
+  // (no Discord id until it exists there), and its permissions show as not verified.
+  const found = findPreferred(synced);
+  const channels = found ? synced : [{ id: "name:" + PREFERRED, name: PREFERRED, pending: true }, ...synced];
+  const preferred = found || channels[0];
+  // A choice the user made is kept; a new setup starts on #chat-mod.
+  const [channel, setChannel] = useState(() => wz.channel || preferred.id);
   const chosen = channels.find((c) => c.id === channel);
-  // The channel list can arrive after this page opens: preselect #chat-mod then, unless someone already chose.
-  useEffect(() => { if (!channel && !wz.channel && preferred) setChannel(preferred.id); }, [channel, wz.channel, preferred]);
+  // The synced list can arrive after this page opens: move to the real #chat-mod then, unless someone already chose.
+  useEffect(() => { if (!wz.channel && channel !== preferred.id) setChannel(preferred.id); }, [channel, wz.channel, preferred.id]);
   const save = (patch) => setView({ wz: { ...wz, type: type.key, channel, ...patch } });
   const pick = (id) => { setChannel(id); setView({ wz: { ...wz, type: type.key, channel: id } }); };
-  // Ask the bot for the server's current channels (the same sync Settings → Bot uses).
-  const refresh = async () => {
-    setSyncing(true);
-    try { await requestWait("sync", {}); toast("Channel list refreshed."); } catch (e) { toast(e?.message || "Couldn’t refresh the channel list."); } finally { setSyncing(false); }
-  };
 
   return (
     <div className="wz">
@@ -106,14 +104,7 @@ export default function ChannelStep({ type }) {
               <label className="wz-lbl" htmlFor="wz-channel">General Chat channel</label>
               <ChannelPicker channels={channels} value={channel} onChange={pick} />
             </div>
-            {!preferred && channels.length > 0 && (
-              <div className="wz-note warn">
-                <Ico name="help" />
-                <span>#{PREFERRED} isn’t in the channel list KREO has for your Discord server. If you just created it, refresh the list. Otherwise pick another channel{chosen ? "" : " to continue"}.</span>
-                <button className="btn sm" type="button" disabled={syncing} onClick={refresh}><Ico name="redo" />{syncing ? "Refreshing…" : "Refresh list"}</button>
-              </div>
-            )}
-            {preferred && !chosen && <p className="muted wz-note"><Ico name="help" />Pick a channel to continue.</p>}
+            {!chosen && <p className="muted wz-note"><Ico name="help" />Pick a channel to continue.</p>}
           </section>
 
           <section className="tile">
