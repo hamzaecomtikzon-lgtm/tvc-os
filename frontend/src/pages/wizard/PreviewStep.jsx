@@ -25,7 +25,7 @@ function Avatar({ who }) {
 }
 
 export default function PreviewStep({ type, channelName }) {
-  const { view, setView, toast, isAdmin, botName } = useApp();
+  const { view, setView, isAdmin, botName } = useApp();
   const wz = view.wz || {};
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
   const [state, setState] = useState(() => ({ ...EMPTY, ...wz.preview }));
@@ -176,7 +176,7 @@ export default function PreviewStep({ type, channelName }) {
           </section>
           <div className="wz-foot2">
             <button className="btn" type="button" onClick={() => save({ step: 3 })}><Ico name="back" />Back</button>
-            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => { save({ step: 5 }); toast("Preview saved. Flagging is the next step."); }}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => save({ step: 5 })}>Continue<Ico name="arrow" /></button>
           </div>
         </div>
       </div>

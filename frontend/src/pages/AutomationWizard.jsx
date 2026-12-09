@@ -10,6 +10,7 @@ import { WizardSteps } from "./wizard/WizardSteps.jsx";
 import ChannelStep from "./wizard/ChannelStep.jsx";
 import PersonaStep from "./wizard/PersonaStep.jsx";
 import PreviewStep from "./wizard/PreviewStep.jsx";
+import FlaggingStep from "./wizard/FlaggingStep.jsx";
 
 const TYPES = [
   { key: "general_chat", icon: "chat", title: "General Chat", desc: "An AI community manager that answers creators in your general chat.", ready: true },
@@ -48,10 +49,10 @@ export default function AutomationWizard() {
   };
   // Page 2 onwards (only General Chat has a setup journey so far). Page 3 isn't built yet, so it stays on Channel.
   const saved = TYPES.find((t) => t.key === view.wz?.type);
-  // Page 5 isn't built yet, so Continue on page 4 stays there.
   if (step >= 3 && saved?.ready && view.wz?.channel) {
     const id = view.wz.channel;
     const channelName = id.startsWith("name:") ? id.slice(5) : channels.find((c) => c.id === id)?.name || "general-chat";
+    if (step >= 5) return <FlaggingStep type={saved} channelName={channelName} />; // page 6 isn't built yet
     return step >= 4 ? <PreviewStep type={saved} channelName={channelName} /> : <PersonaStep type={saved} channelName={channelName} />;
   }
   if (step >= 2 && saved?.ready) return <ChannelStep type={saved} />;

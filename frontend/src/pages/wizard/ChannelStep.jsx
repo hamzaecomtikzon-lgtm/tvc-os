@@ -38,7 +38,7 @@ function checksFor(c) {
 const LABEL = { ok: "Verified", bad: "Missing", unknown: "Not verified" };
 const ICON = { ok: "check", bad: "x", unknown: "help" };
 
-function ChannelPicker({ channels, value, onChange }) {
+export function ChannelPicker({ channels, value, onChange, id = "wz-channel" }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   const current = channels.find((c) => c.id === value);
@@ -51,7 +51,7 @@ function ChannelPicker({ channels, value, onChange }) {
   }, [open]);
   return (
     <div className="wz-pick" ref={box}>
-      <button id="wz-channel" type="button" className={"wz-pick-btn" + (open ? " open" : "")} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button id={id} type="button" className={"wz-pick-btn" + (open ? " open" : "")} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Ico name="hash" /><span>{current ? current.name : "Select a channel"}</span><Ico name="chev" />
       </button>
       {open && (
