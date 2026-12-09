@@ -7,6 +7,7 @@ export const TABS = {
   approvals: "Approvals",
   automations: "Automations",
   "automation-builder": "Custom automation",
+  "automation-new": "Create a custom automation",
   onboarding: "Onboarding & DMs",
   content: "Content",
   workspace: "Settings",

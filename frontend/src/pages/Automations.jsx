@@ -52,7 +52,7 @@ export default function Automations() {
   return (
     <>
       <PageHead title="Automations" desc="Turn automations on or off, change where they post, or build your own.">
-        <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => go("automation-builder", { cb: null })}><Ico name="spark" />New custom automation</button>
+        <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => go("automation-new")}><Ico name="spark" />New custom automation</button>
       </PageHead>
       <div className="autos">
         {AUTOS.map((a) => {

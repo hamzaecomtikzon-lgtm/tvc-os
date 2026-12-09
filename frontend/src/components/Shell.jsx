@@ -25,10 +25,11 @@ import KreoBot from "../pages/KreoBot.jsx";
 import CreatorSearch from "../pages/CreatorSearch.jsx";
 import Pricing from "../pages/Pricing.jsx";
 import Training from "../pages/Training.jsx";
+import AutomationWizard from "../pages/AutomationWizard.jsx";
 import { api } from "../services/api.js";
 import SetupOverlay from "../pages/SetupOverlay.jsx";
 
-const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "ai-training": Training, "automation-builder": Builder, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch, pricing: Pricing };
+const PAGES = { dashboard: Dashboard, analytics: Analytics, approvals: Approvals, automations: Automations, "ai-training": Training, "automation-builder": Builder, "automation-new": AutomationWizard, onboarding: Onboarding, content: Content, workspace: Settings, "audit-logs": AuditLogs, "kreo-bot": KreoBot, "creator-search": CreatorSearch, pricing: Pricing };
 const TRIAL_DAYS = 14;
 
 /** Sidebar sections. `show` hides an item from people who can't use it. */
@@ -42,6 +43,7 @@ const NAV = [
 ];
 const SECTION = Object.fromEntries(NAV.flatMap((s) => s.items.map(([k]) => [k, s.label])));
 SECTION["automation-builder"] = "Community";
+SECTION["automation-new"] = "Community";
 SECTION.pricing = "Workspace";
 
 const SETTINGS_TABS = { workspace: "Workspace", bot: "Bot & server", channels: "Channels", crm: "CRM & data", team: "Team", notifications: "Notifications", billing: "Plan & billing" };
@@ -58,6 +60,7 @@ const PAGE_HELP = {
   approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”. Flagged messages are chat messages the AI sent to your moderators: approve, edit or reject its suggested reply.",
   "ai-training": "Teach your AI community manager in plain language: how to behave, what it should know, and examples of good replies. Suggestions from moderators and from the AI’s own observations wait for an owner or admin. Use “Test the AI” to see what it would do with a message before anyone in Discord does.",
   automations: "Turn the bot’s automations on, pick their channels and times, or build your own.",
+  "automation-new": "Set up a community automation step by step: pick its type, choose channels, set a persona and rules, test it with fake creators, decide what gets flagged, then deploy.",
   "automation-builder": "Describe a custom automation in plain words and the AI builder sets it up.",
   content: "Content ideas and videos from your creators.",
   workspace: "Your workspace, bot, channels, CRM connection, team and plan.",
@@ -108,7 +111,7 @@ function Side({ tab, open, close, collapsed }) {
               <div className="navgroup" key={s.label || i}>
                 {s.label && <div className="navlabel">{s.label}</div>}
                 {items.map(([k, label, icon]) => {
-                  const on = tab === k || (k === "automations" && tab === "automation-builder");
+                  const on = tab === k || (k === "automations" && (tab === "automation-builder" || tab === "automation-new"));
                   const n = badge[k];
                   return (
                     <a key={k} href={"#" + k} className={on ? "on" : ""} aria-current={on ? "page" : undefined} title={collapsed ? label + (n ? ` (${n})` : "") : undefined} aria-label={collapsed ? label : undefined}>
@@ -144,6 +147,7 @@ function Side({ tab, open, close, collapsed }) {
 function crumbsFor(tab, view, brand) {
   const out = [{ label: brand, to: ["dashboard"] }];
   if (SECTION[tab]) out.push({ label: SECTION[tab] });
+  if (tab === "automation-new") out.push({ label: "Automations", to: ["automations"] }, { label: "New custom automation" });
   if (tab === "automation-builder") out.push({ label: "Automations", to: ["automations"] }, { label: view.id ? "Edit automation" : "Custom automation" });
   else if (tab !== "dashboard") out.push({ label: TABS[tab], to: [tab] });
   if (tab === "analytics") {
