@@ -1,7 +1,7 @@
 /* The six-step progress indicator shared by every page of "Create a custom automation". */
 import { Ico } from "../../components/ui.jsx";
 
-export const WIZARD_STEPS = ["Automation type", "Channel", "Persona & Rules", "Preview", "Flagging", "Deploy"];
+export const WIZARD_STEPS = ["Automation type", "Channel", "Persona & Rules", "Flagging", "Preview", "Deploy"];
 
 /** `current` is 1-based. Earlier steps show as done. */
 export function WizardSteps({ current }) {

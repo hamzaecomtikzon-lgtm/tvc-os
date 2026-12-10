@@ -8,7 +8,7 @@ import { useApp } from "../../context/app.js";
 import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS } from "./personaConfig.js";
-import { activeOverrides, ackText } from "./sopRules.js";
+import { activeOverrides, ackText, draftAiConfig } from "./sopRules.js";
 import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR, RISKY_EXAMPLE, getPreviewReply } from "./previewSim.js";
 
 const SCENARIOS = [
@@ -26,7 +26,7 @@ function Avatar({ who }) {
 }
 
 export default function PreviewStep({ type, channelName }) {
-  const { view, setView, isAdmin, botName } = useApp();
+  const { view, setView, isAdmin, botName, channels } = useApp();
   const wz = view.wz || {};
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
   const [state, setState] = useState(() => ({ ...EMPTY, ...wz.preview }));
@@ -54,10 +54,15 @@ export default function PreviewStep({ type, channelName }) {
     push(q);
     setText("");
     const sc = state.scenarios;
+    // The whole draft (persona, effective SOP and rules, flagging, channels): what the real AI will receive later.
+    const config = draftAiConfig(wz);
+    const over = activeOverrides(wz.rules, wz.flagging);
     if (sc.moderator) {
-      push({ id: mid(), kind: "mod", text: `Hey ${from.name}, I’ll take this one — checking now and I’ll get back to you here.`, replyTo: q.id, at: Date.now() + 1 },
-        { id: mid(), kind: "note", text: "The AI stayed quiet: a moderator is already helping.", at: Date.now() + 2 });
-      return;
+      push({ id: mid(), kind: "mod", text: `Hey ${from.name}, I’ll take this one — checking now and I’ll get back to you here.`, replyTo: q.id, at: Date.now() + 1 });
+      if (!over.has("moderators")) {
+        push({ id: mid(), kind: "note", text: "The AI stayed quiet: a moderator is already helping." + (over.has("wait24") ? "" : " It reassesses after 24 hours only if this is still unresolved."), at: Date.now() + 2 });
+        return;
+      }
     }
     let other = null;
     if (sc.multi) {
@@ -66,12 +71,12 @@ export default function PreviewStep({ type, channelName }) {
       push(other);
     }
     setTyping(true);
-    const out = await getPreviewReply({ text: body, persona: persona.key, rules: wz.rules || [], spanish: !!sc.spanish, shared: !!other });
+    const out = await getPreviewReply({ text: body, persona: persona.key, rules: wz.rules || [], spanish: !!sc.spanish, shared: !!other, config });
     if (!alive.current) return;
     setTyping(false);
     if (out.flag) {
       // Draft overrides apply here: by default the SOP posts a short public acknowledgment; a custom rule can make it silent.
-      const silent = activeOverrides(wz.rules).has("ack");
+      const silent = over.has("ack");
       push({ id: mid(), kind: "flag", reason: out.flag.reason, replyTo: q.id, silent, at: Date.now() });
       if (!silent) push({ id: mid(), kind: "ai", text: ackText(!!sc.spanish), replyTo: q.id, at: Date.now() + 1 });
     }
@@ -80,14 +85,16 @@ export default function PreviewStep({ type, channelName }) {
   };
 
   const byId = (id) => state.msgs.find((m) => m.id === id);
+  const flags = state.msgs.filter((m) => m.kind === "flag");
+  const modName = channels.find((c) => c.id === wz.modChannel)?.name || "moderator-chat";
   const nameOf = (m) => (m.kind === "mod" ? MODERATOR.name : FAKE_CREATORS.find((c) => c.key === m.who)?.name || "Creator");
 
   return (
     <div className="wz">
       <PageHead title="Create a custom automation" desc="Set up a General Chat automation step by step.">
-        <span className="pill wz-count">Step 4 of 6</span>
+        <span className="pill wz-count">Step 5 of 6</span>
       </PageHead>
-      <WizardSteps current={4} />
+      <WizardSteps current={5} />
 
       <div className="wz-main wz-split">
         <section className="tile wz-ctrl">
@@ -155,15 +162,8 @@ export default function PreviewStep({ type, channelName }) {
               {state.msgs.map((m) => {
                 const ref = m.replyTo && byId(m.replyTo);
                 if (m.kind === "note") return <div key={m.id} className="wz-dc-note"><Ico name="eyeOff" />{m.text}</div>;
-                if (m.kind === "flag") return (
-                  <div key={m.id} className="wz-flag wz-flag-live">
-                    <span className="wz-dc-tag">Private · Moderator Chat only</span>
-                    <b><Ico name="flame" />Flagged for moderator review</b>
-                    <span>Message from {ref ? nameOf(ref) : "a creator"}: “{ref?.text}”</span>
-                    <span>Reason: {m.reason}</span>
-                    <span>Public AI response: {m.silent === false ? "a short acknowledgment only (SOP)" : m.silent ? "none · your custom rule overrides the SOP acknowledgment" : "none"}</span>
-                  </div>
-                );
+                // Flags aren't part of the public conversation: a simulator note here, the flag itself in Moderator Chat below.
+                if (m.kind === "flag") return <div key={m.id} className="wz-dc-note"><Ico name="flame" />Simulator: sent privately to Moderator Chat{m.silent ? ", silently" : ""}. Creators don’t see this.</div>;
                 const who = m.kind === "ai" ? null : m.kind === "mod" ? MODERATOR : FAKE_CREATORS.find((c) => c.key === m.who);
                 return (
                   <div key={m.id} className="wz-dc-msg">
@@ -180,9 +180,23 @@ export default function PreviewStep({ type, channelName }) {
             </div>
             <div className="wz-dc-foot"><Ico name="help" />Sample replies for the selected persona, not live AI. The real AI will be connected here later.</div>
           </section>
+          <section className="tile wz-pv-mod" aria-label="Moderator Chat (simulated)">
+            <div className="wz-mc-head"><h3 className="wz-h">Moderator Chat</h3><span className="pill line">#{modName}</span></div>
+            {flags.length === 0 ? <p className="muted wz-sub">Flagged messages from this test show up here, separate from the public conversation.</p> : (
+              <ul className="wz-pv-flags">
+                {flags.map((m) => { const ref = byId(m.replyTo); return (
+                  <li key={m.id}>
+                    <b><Ico name="flame" />{ref ? nameOf(ref) : "A creator"}: “{ref?.text}”</b>
+                    <span>Reason: {m.reason}</span>
+                    <span>Public response: {m.silent ? "none (silent flagging)" : "a short acknowledgment only"} · <small className="wz-dc-sim">simulated</small></span>
+                  </li>
+                ); })}
+              </ul>
+            )}
+          </section>
           <div className="wz-foot2">
-            <button className="btn" type="button" onClick={() => save({ step: 3 })}><Ico name="back" />Back</button>
-            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => save({ step: 5 })}>Continue<Ico name="arrow" /></button>
+            <button className="btn" type="button" onClick={() => save({ step: 4 })}><Ico name="back" />Back</button>
+            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => save({ step: 6 })}>Continue<Ico name="arrow" /></button>
           </div>
         </div>
       </div>

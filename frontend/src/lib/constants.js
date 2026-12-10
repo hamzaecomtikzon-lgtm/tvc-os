@@ -84,7 +84,7 @@ export const AUTOS = [
 export const autoByKey = (k) => AUTOS.find((a) => a.key === k);
 
 /** General chat manager choices (the backend checks every value again: see backend/src/chat/settings.js). */
-export const CHAT_PERSONALITIES = [["friendly", "Friendly and upbeat"], ["professional", "Professional and calm"], ["hype", "High energy and motivating"], ["chill", "Relaxed and low-key"]];
+export const CHAT_PERSONALITIES = [["friendly", "Friendly and upbeat"], ["professional", "Professional and calm"], ["hype", "High energy and motivating"], ["chill", "Relaxed and low-key"], ["coach", "Supportive coach"], ["advisor", "Direct performance advisor"], ["calm", "Calm moderator"]];
 export const CHAT_PARTICIPATION = [["mentions", "Only when mentioned or replied to"], ["questions", "Balanced: unanswered questions and requests for help"], ["all", "Proactive: also joins when it can add something useful"]];
 export const CHAT_LEVELS = [["low", "Low"], ["balanced", "Balanced"], ["high", "High"]];
 

@@ -43,7 +43,15 @@ export default function AutomationWizard() {
   // The draft belongs to one workspace's Discord server: a draft from another one is never carried over.
   const foreign = !!view.wz && view.wz.gid !== gid;
   useEffect(() => { if (foreign) setView({ wz: null }); }, [foreign, setView]);
-  const wz = foreign ? null : view.wz;
+  // Drafts from before Flagging moved ahead of Preview (flow 2): their step 4 was Preview and 5 was Flagging.
+  const old = !foreign && !!view.wz && view.wz.flow !== 2;
+  useEffect(() => {
+    if (!old) return;
+    const { fromReview, ...rest } = view.wz;
+    const swap = { 4: 5, 5: 4 }[rest.step] || rest.step;
+    setView({ wz: { ...rest, flow: 2, step: swap, returnTo: fromReview ? 6 : rest.returnTo || null } });
+  }, [old, view.wz, setView]);
+  const wz = foreign || old ? null : view.wz;
   const [type, setType] = useState(() => (TYPES.find((t) => t.key === wz?.type && t.ready) ? wz.type : "general_chat"));
   const chosen = TYPES.find((t) => t.key === type);
   const step = wz?.step || 1;
@@ -54,19 +62,20 @@ export default function AutomationWizard() {
   // It lives in this tab's memory only: nothing is saved or switched on from the wizard until Save & deploy.
   const next = () => {
     if (!chosen?.ready || !isAdmin || !gid) return;
-    setView({ wz: { ...wz, gid, type, step: 2, replacesLive: liveChat } });
+    setView({ wz: { ...wz, gid, flow: 2, type, step: 2, replacesLive: liveChat } });
   };
   // Page 2 onwards (only General Chat has a setup journey so far).
   const saved = TYPES.find((t) => t.key === wz?.type);
-  // Opened from an Edit button on Review & Deploy: offer a way straight back, keeping the whole draft.
-  const back = wz?.fromReview && step < 6 && wz?.channel && (
-    <div className="wz-return"><Ico name="edit" /><span>Editing from Review &amp; Deploy. Your other settings are kept.</span><button className="btn sm primary" type="button" onClick={() => setView({ wz: { ...wz, type: wz.type || type, step: 6, fromReview: false } })}>Return to review<Ico name="arrow" /></button></div>
+  // Opened from an Edit button on Review & Deploy, or a link on Flagging: a way straight back, keeping the whole draft.
+  const to = wz?.returnTo;
+  const back = to && step < to && wz?.channel && (
+    <div className="wz-return"><Ico name="edit" /><span>Editing from {to === 6 ? "Review & Deploy" : "Flagging"}. Your other settings are kept.</span><button className="btn sm primary" type="button" onClick={() => setView({ wz: { ...wz, type: wz.type || type, step: to, returnTo: null } })}>{to === 6 ? "Return to review" : "Return to Flagging"}<Ico name="arrow" /></button></div>
   );
   if (step >= 3 && saved?.ready && wz?.channel) {
     const id = wz.channel;
     const channelName = id.startsWith("name:") ? id.slice(5) : channels.find((c) => c.id === id)?.name || "general-chat";
     if (step >= 6) return <ReviewStep type={saved} channelName={channelName} />;
-    const Step = step >= 5 ? FlaggingStep : step >= 4 ? PreviewStep : PersonaStep;
+    const Step = step >= 5 ? PreviewStep : step >= 4 ? FlaggingStep : PersonaStep;
     return <>{back}<Step type={saved} channelName={channelName} /></>;
   }
   if (step >= 2 && saved?.ready) return <>{back}<ChannelStep type={saved} /></>;

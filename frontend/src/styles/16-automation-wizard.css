@@ -396,3 +396,18 @@
 .wz-sop li .wz-req { margin-left: 6px; }
 .wz-rule-note { display: block; margin-top: 2px; font-size: 12px; color: var(--color-text-muted); }
 .wz-rule-note.warn { color: var(--color-danger-text); }
+
+/* Flagging page (step 4): one compact settings section */
+.wz-flagpage { max-width: 860px; }
+.wz-flag-rule { display: block; margin-top: 3px; font-size: 12px; color: var(--color-accent); }
+.wz-link { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; font-weight: 600; cursor: pointer; }
+.wz-link:hover { text-decoration: underline; }
+.wz-modch-line { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-border); font-size: var(--text-small); }
+.wz-modch-line .ico { flex: none; width: 15px; height: 15px; color: var(--color-text-muted); }
+.wz-modch-line span { flex: 1; }
+/* Preview (step 5): flags shown apart from the public conversation */
+.wz-pv-mod { margin-top: 12px; padding: 12px 14px; }
+.wz-pv-flags { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.wz-pv-flags li { display: grid; gap: 2px; padding: 8px 10px; border-left: 3px solid var(--color-primary); border-radius: 6px; background: var(--color-primary-tint); font-size: var(--text-small); }
+.wz-pv-flags b { display: flex; align-items: center; gap: 6px; }
+.wz-pv-flags .ico { flex: none; width: 14px; height: 14px; color: var(--color-primary); }

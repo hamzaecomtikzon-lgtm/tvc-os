@@ -8,8 +8,10 @@
  *   POST /api/chat/training           add an entry { type, title?, body?, data?, scope?, startsAt?, expiresAt? }
  *   POST /api/chat/training/<id>      { action: "approve" | "update" | "disable" | "reject" | "restore" | "revert" | "remove", confirm?, ...fields }
  *   POST /api/chat/test               { messages: [{ author, text }], force? } → what the AI would do. Nothing is posted.
- *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides, plus clashes
- *                                     with the other rules. Read-only: nothing is saved or changed.
+ *   GET  /api/chat/sop                the predefined SOP (version, mandatory and customizable instructions)
+ *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides or repeats, and
+ *                                     clashes with the other draft rules and this workspace's active AI Training.
+ *                                     Read-only: nothing is saved or changed.
  *
  * Training: Owners and Admins manage and approve. Moderators can add entries, which wait as suggestions.
  * Deciding needs the Owner, Admin or Moderator role: checked here from the session, never from the browser.
@@ -23,7 +25,7 @@ import { dryRun } from "../chat/engine.js";
 import { learn } from "../chat/learn.js";
 import { chatDb } from "../chat/db.js";
 import { chatSettings } from "../chat/settings.js";
-import { checkRule } from "../chat/sop.js";
+import { SOP, SOP_VERSION, checkRule } from "../chat/sop.js";
 import * as audit from "../audit.js";
 import { fail, readJson, send } from "./http.js";
 
@@ -35,6 +37,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
     audit.log(ns, me, { category: "moderation", action: "training.denied", target: "training", label: "AI training", summary: `Tried to ${what} without permission. Nothing was changed` });
     throw fail(403, "Your role can’t do that. Ask an owner or admin.", "forbidden");
   };
+  if (p === "/api/chat/sop" && m === "GET") return send(res, 200, { version: SOP_VERSION, items: SOP });
   if (p === "/api/chat/training" && m === "GET") {
     if (!gid) return send(res, 200, { entries: [], topics: [], usage: [], canManage: false, canSuggest: false });
     const s = chatSettings(ns, gid);
@@ -88,7 +91,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
   if (p === "/api/chat/sop-check" && m === "POST") {
     if (!MANAGE.includes(user.role)) refuse("check custom rules");
     const body = await readJson(req);
-    return send(res, 200, await checkRule(ns, body.rule, Array.isArray(body.rules) ? body.rules : []));
+    return send(res, 200, await checkRule(ns, gid, body.rule, Array.isArray(body.rules) ? body.rules : []));
   }
   if (p === "/api/chat/test" && m === "POST") {
     if (!SUGGEST.includes(user.role)) refuse("test the AI");
@@ -108,7 +111,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
 
 export async function chatRoute(ctx) {
   const { req, res, p, m, user, ns, me } = ctx;
-  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/sop-check") return trainingRoute(ctx);
+  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
   if (p === "/api/chat/flags" && m === "GET") {
     const gid = store.get(ns, "workspace/main")?.guildId;
     return send(res, 200, gid ? listFlags(ns, gid) : { open: [], history: [] });

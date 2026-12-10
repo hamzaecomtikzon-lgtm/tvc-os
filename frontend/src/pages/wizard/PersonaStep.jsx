@@ -8,7 +8,7 @@ import { useApp } from "../../context/app.js";
 import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS, RULE_EXAMPLES, RULE_PREVIEW, SAMPLE_QUESTION, SOP } from "./personaConfig.js";
-import { activeOverrides, checkRule } from "./sopRules.js";
+import { checkRule, invalidRule, resolveDraft, useSop } from "./sopRules.js";
 
 const norm = (t) => t.trim().replace(/\s+/g, " ").toLowerCase();
 let ruleSeq = 0;
@@ -18,12 +18,15 @@ function RuleEditor({ initial = "", onSave, onCancel, taken, label }) {
   const [text, setText] = useState(initial);
   const clean = text.trim().replace(/\s+/g, " ");
   const dup = !!clean && taken(clean);
+  const bad = clean ? invalidRule(clean) : "";
+  const blocked = !clean || dup || !!bad;
   return (
     <div className="wz-rule-edit">
-      <textarea className="input" rows={2} autoFocus maxLength={500} value={text} placeholder={`For example: “${RULE_EXAMPLES[0]}”`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && clean && !dup) { e.preventDefault(); onSave(clean); } if (e.key === "Escape") onCancel(); }} />
+      <textarea className="input" rows={2} autoFocus maxLength={500} value={text} placeholder={`For example: “${RULE_EXAMPLES[0]}”`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !blocked) { e.preventDefault(); onSave(clean); } if (e.key === "Escape") onCancel(); }} />
       {dup && <small className="wz-err">You already have this rule.</small>}
+      {!dup && bad && <small className="wz-err">{bad}</small>}
       <div className="wz-rule-btns">
-        <button className="btn primary sm" type="button" disabled={!clean || dup} onClick={() => onSave(clean)}>{label}</button>
+        <button className="btn primary sm" type="button" disabled={blocked} onClick={() => onSave(clean)}>{label}</button>
         <button className="btn sm" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -70,9 +73,17 @@ export default function PersonaStep({ type, channelName }) {
       });
     }
   }, [rules, setView]);
-  const overrides = activeOverrides(rules);
-  const textOf = (id) => SOP.items.find((i) => i.id === id)?.text || id;
+  const sop = useSop();
+  const { overrides, skipped, pending } = resolveDraft(rules, wz.flagging);
+  const textOf = (id) => sop.items.find((i) => i.id === id)?.text || id;
   const ruleText = (id) => rules.find((x) => x.id === id)?.text || "another rule";
+  const setRule = (id, patch) => setRules(rules.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  // Editing a rule re-checks it, and the rules whose check pointed at it (their conflict or duplicate may be gone).
+  const editRule = (id, text) => setRules(rules.map((x) => (x.id === id ? { ...x, text, check: undefined }
+    : [...(x.check?.conflicts || []), ...(x.check?.duplicates || [])].some((d) => d.id === id) ? { ...x, check: undefined } : x)));
+  const pendingFor = (id) => pending.filter((c) => c.a === id || c.b === id).filter((c, i, all) => c.kind === "training" || all.findIndex((o) => o.kind === "rule" && [o.a, o.b].sort().join() === [c.a, c.b].sort().join()) === i);
+  const checking = rules.some((r) => r.on && !r.check);
+  const SKIP = { refused: "Not used: it conflicts with a required SOP instruction, which can’t be overridden.", duplicate: "Not sent to the AI twice: an earlier rule already says this.", sop: "Already covered by the SOP, so it isn’t sent separately.", training: "Already in your AI Training, so it isn’t sent separately." };
 
   return (
     <div className="wz">
@@ -111,10 +122,10 @@ export default function PersonaStep({ type, channelName }) {
             <button className="btn sm" type="button" aria-expanded={sopOpen} onClick={() => setSopOpen(!sopOpen)} style={{ marginTop: 12 }}><Ico name={sopOpen ? "eyeOff" : "eye"} />{sopOpen ? "Hide SOP" : "View SOP"}</button>
             {sopOpen && (
               <div className="wz-sop" aria-label="SOP overview (read-only)">
-                <div className="wz-sop-t"><b>{SOP.title}</b><span className="muted">{SOP.version}</span></div>
-                <ol>{SOP.items.map((c) => {
+                <div className="wz-sop-t"><b>{SOP.title}</b><span className="muted">Version {sop.version}{sop.offline ? " · offline copy" : ""}</span></div>
+                <ol>{sop.items.map((c) => {
                   const by = overrides.get(c.id);
-                  return <li key={c.id} className={by ? "over" : ""}><span>{c.text}</span>{c.mandatory && <span className="wz-req"><Ico name="lock" />Required</span>}{by && <span className="wz-over" title={"Custom rule: " + by.text}>Overridden by custom rule</span>}</li>;
+                  return <li key={c.id} className={by ? "over" : ""}><span>{c.text}</span>{c.kind === "mandatory" ? <span className="wz-req"><Ico name="lock" />Mandatory</span> : !by && <span className="wz-req">Customizable</span>}{by && <span className="wz-over" title={by.text}>{by.source === "flagging" ? "Set on the Flagging step" : "Overridden by custom rule"}</span>}</li>;
                 })}</ol>
                 <p className="muted"><Ico name="lock" />Managed by KREO. It can’t be edited or removed. A custom rule can take priority over a customizable instruction for your workspace only; required safety, privacy and permission instructions always apply.</p>
               </div>
@@ -137,16 +148,26 @@ export default function PersonaStep({ type, channelName }) {
                 {rules.map((r) => (
                   <li key={r.id} className={r.on ? "" : "off"}>
                     {editing === r.id ? (
-                      <RuleEditor initial={r.text} label="Save" taken={(t) => taken(t, r.id)} onCancel={() => setEditing(null)} onSave={(text) => { setRules(rules.map((x) => (x.id === r.id ? { ...x, text, check: undefined } : x))); setEditing(null); }} />
+                      <RuleEditor initial={r.text} label="Save" taken={(t) => taken(t, r.id)} onCancel={() => setEditing(null)} onSave={(text) => { editRule(r.id, text); setEditing(null); }} />
                     ) : (
                       <>
                         <span className="wz-rule-t">
                           {r.text}{!r.on && <small> · off</small>}
                           {[...overrides].some(([, x]) => x.id === r.id) && <span className="wz-over" title={"Takes priority over: " + [...overrides].filter(([, x]) => x.id === r.id).map(([id]) => textOf(id)).join(" · ")}>Overrides SOP</span>}
                           {!r.check && <small className="muted"> · checking against the SOP…</small>}
-                          {r.check?.blocked?.length > 0 && <small className="wz-rule-note">Required instructions still apply: {r.check.blocked.map((b) => textOf(b.id)).join(" · ")}</small>}
-                          {r.check?.duplicates?.filter((d) => rules.some((x) => x.id === d.id)).map((d) => <small key={"d" + d.id} className="wz-rule-note">Similar to “{ruleText(d.id)}”</small>)}
-                          {r.check?.conflicts?.filter((d) => rules.some((x) => x.id === d.id)).map((d) => <small key={"c" + d.id} className="wz-rule-note warn">May conflict with “{ruleText(d.id)}”</small>)}
+                          {r.on && skipped.has(r.id) && <small className={"wz-rule-note" + (skipped.get(r.id) === "refused" ? " warn" : "")}>{SKIP[skipped.get(r.id)]}</small>}
+                          {r.on && !skipped.has(r.id) && r.check?.blocked?.length > 0 && <small className="wz-rule-note warn">Refused for: {r.check.blocked.map((b) => textOf(b.id)).join(" · ")}. Mandatory instructions can’t be overridden; the rest of the rule applies.</small>}
+                          {r.on && pendingFor(r.id).map((c) => c.kind === "rule" ? (
+                            <small key={"c" + c.a + c.b} className="wz-rule-note warn">Conflicts with “{ruleText(c.a === r.id ? c.b : c.a)}”. Which one should apply?{" "}
+                              <button type="button" className="btn ghost sm" onClick={() => setRule(c.a === r.id ? c.b : c.a, { on: false })}>Keep this rule</button>
+                              <button type="button" className="btn ghost sm" onClick={() => setRule(r.id, { on: false })}>Keep the other</button>
+                            </small>
+                          ) : (
+                            <small key={"t" + c.t.id} className="wz-rule-note warn">Conflicts with your AI Training “{c.t.title || "instruction"}”.{" "}
+                              <button type="button" className="btn ghost sm" onClick={() => setRule(r.id, { keepOverTraining: [...(r.keepOverTraining || []), c.t.id] })}>Keep this rule</button>
+                              <button type="button" className="btn ghost sm" onClick={() => setRule(r.id, { on: false })}>Turn this rule off</button>
+                            </small>
+                          ))}
                         </span>
                         <Sw checked={r.on} label={r.on ? "Turn this rule off" : "Turn this rule on"} onChange={(on) => setRules(rules.map((x) => (x.id === r.id ? { ...x, on } : x)))} />
                         <button className="btn ghost sm" type="button" aria-label="Edit rule" onClick={() => { setEditing(r.id); setAdding(false); }}><Ico name="edit" /></button>
@@ -201,8 +222,9 @@ export default function PersonaStep({ type, channelName }) {
           </section>
 
           <div className="tile wz-acts">
-            <button className="btn primary" type="button" disabled={!isAdmin} onClick={() => save({ step: 4, sop: SOP.version })}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!isAdmin || pending.length > 0 || checking} title={pending.length ? "Settle the rule conflicts first" : checking ? "Checking your rules…" : ""} onClick={() => save({ step: 4, sop: sop.version })}>Continue<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => save({ step: 2 })}><Ico name="back" />Back</button>
+            {pending.length > 0 && <p className="muted wz-hint">Some rules conflict. Choose which one applies to continue.</p>}
           </div>
         </aside>
       </div>

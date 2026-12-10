@@ -8,7 +8,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const API = process.env.DISCORD_API_BASE || "https://discord.com/api/v10"; // overridable for tests
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const PERM = { ADMIN: 1n << 3n, MANAGE_CHANNELS: 1n << 4n, VIEW: 1n << 10n, SEND: 1n << 11n, MANAGE_ROLES: 1n << 28n };
+const PERM = { ADMIN: 1n << 3n, MANAGE_CHANNELS: 1n << 4n, VIEW: 1n << 10n, SEND: 1n << 11n, HISTORY: 1n << 16n, MANAGE_ROLES: 1n << 28n };
+// Any of these makes a role a moderator role (kick, ban, admin, manage channels, manage messages, manage roles, timeout).
+const MOD_PERMS = (1n << 1n) | (1n << 2n) | (1n << 3n) | (1n << 4n) | (1n << 13n) | (1n << 28n) | (1n << 40n);
+// Application flags: the Message Content intent, approved (large bots) or enabled in the Developer Portal (small bots).
+const MESSAGE_CONTENT = (1 << 18) | (1 << 19);
 // view, send, embed, attach, react, mention everyone, manage channels, manage roles, history, change nickname
 const INVITE_PERMISSIONS = "335793232";
 const TEXT_TYPES = [0, 5]; // text, announcement
@@ -65,6 +69,18 @@ async function self() {
 }
 
 /** Effective permissions of the bot in one channel. */
+/** Whether a role can see a channel: @everyone plus that role, with the channel's own overwrites (synced from its category). */
+function roleCanView(guild, role, channel) {
+  const base = BigInt(guild.roles.find((r) => r.id === guild.id)?.permissions || 0);
+  let p = base | BigInt(role.permissions);
+  if (p & PERM.ADMIN) return true;
+  const ow = channel.permission_overwrites || [];
+  for (const o of [ow.find((x) => x.id === guild.id), role.id !== guild.id && ow.find((x) => x.type === 0 && x.id === role.id)]) {
+    if (o) p = (p & ~BigInt(o.deny || 0)) | BigInt(o.allow || 0);
+  }
+  return Boolean(p & PERM.VIEW);
+}
+
 function permsIn(guild, member, channel) {
   const roles = new Map(guild.roles.map((r) => [r.id, BigInt(r.permissions)]));
   let p = roles.get(guild.id) || 0n;
@@ -114,11 +130,14 @@ const client = {
   /** One server as the app stores it: text channels in sidebar order, with what the bot can do in each. */
   async guild(id) {
     const bot = await self();
-    const [g, channels, member] = await Promise.all([
+    const [g, channels, member, app] = await Promise.all([
       call("GET", "/guilds/" + id),
       call("GET", `/guilds/${id}/channels`),
       call("GET", `/guilds/${id}/members/${bot.id}`),
+      call("GET", "/applications/@me").catch(() => null), // only for the Message Content intent; unknown when it fails
     ]);
+    const everyone = g.roles.find((r) => r.id === g.id) || { id: g.id, permissions: "0" };
+    const people = g.roles.filter((r) => r.id !== g.id && !r.managed);
     const cats = new Map(channels.filter((c) => c.type === CATEGORY).map((c) => [c.id, c]));
     const order = (c) => (c.parent_id ? (cats.get(c.parent_id)?.position ?? 0) + 1 : 0) * 1000 + c.position;
     const base = permsIn(g, member, {});
@@ -131,7 +150,14 @@ const client = {
         .sort((a, b) => order(a) - order(b))
         .map((c) => {
           const p = permsIn(g, member, c);
-          return { id: c.id, name: c.name, category: cats.get(c.parent_id)?.name || "", canPost: Boolean(p & PERM.VIEW && p & PERM.SEND) };
+          const view = Boolean(p & PERM.VIEW);
+          return {
+            id: c.id, name: c.name, category: cats.get(c.parent_id)?.name || "", canPost: Boolean(view && p & PERM.SEND),
+            // The bot's effective permissions here (roles, then @everyone, role and member overwrites), and who else can see it.
+            perms: { view, send: Boolean(view && p & PERM.SEND), history: Boolean(view && p & PERM.HISTORY) },
+            everyoneCanView: roleCanView(g, everyone, c),
+            viewRoles: people.filter((r) => roleCanView(g, r, c)).map((r) => ({ name: r.name, mod: Boolean(BigInt(r.permissions) & MOD_PERMS) })),
+          };
         }),
       roleNames: Object.fromEntries(g.roles.filter((r) => r.id !== g.id).map((r) => [r.id, r.name])),
       // The bot's own (managed) role: members often pick it instead of the bot when they type "@".
@@ -141,6 +167,7 @@ const client = {
       canManageRoles: Boolean(base & PERM.MANAGE_ROLES),
       // The bot can only give out roles below its own highest role.
       botRolePosition: Math.max(0, ...member.roles.map((id) => g.roles.find((r) => r.id === id)?.position ?? 0)),
+      messageContent: app && Number.isFinite(app.flags) ? Boolean(app.flags & MESSAGE_CONTENT) : null,
       syncedAt: new Date().toISOString(),
     };
   },

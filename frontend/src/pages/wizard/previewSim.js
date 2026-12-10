@@ -82,11 +82,14 @@ const SHARED = { en: "For everyone asking about this: ", es: "Para todos los que
  * Returns { reply } | { flag } | { quiet }. `rules` are the draft custom rules (only an obvious negative-review
  * rule is recognised here; nothing else is evaluated).
  */
-export function simulate({ text, persona, rules = [], spanish = false, shared = false }) {
+export function simulate({ text, persona, rules = [], spanish = false, shared = false, config = null }) {
   const lang = spanish || SPANISH.test(text) ? "es" : "en";
   const reviewRule = rules.find((r) => r.on && /negative review/i.test(r.text));
   if (reviewRule && /negative review|bad review|rese[ñn]as? negativas?/i.test(text)) {
     return { flag: { reason: "Negative product reviews (your custom rule)", rule: reviewRule.text } };
+  }
+  if (config?.flagging?.negativeFeedback && /complain|negative|bad (review|quality)|broken|doesn'?t work|terrible|awful|queja|malo/i.test(text)) {
+    return { flag: { reason: "Negative product feedback (Flagging setting)" } };
   }
   const intent = (INTENTS.find(([, re]) => re.test(text)) || ["general"])[0];
   if (intent === "risky") return { flag: { reason: "Payment, commission or bonus claim that needs verified information" } };

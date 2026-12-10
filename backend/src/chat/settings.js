@@ -12,6 +12,11 @@ export const PERSONALITIES = {
   professional: "Clear, calm and polished. Friendly, but never slangy or over-excited.",
   hype: "High energy and encouraging. Celebrates wins and keeps creators motivated, without being cringe.",
   chill: "Laid-back and low-key. Short, relaxed answers, light humor.",
+  // The setup wizard's personas ("friendly" above is its Friendly Community Manager). Style only: the SOP, the
+  // brand's rules and the facts the AI may state are the same whichever persona is chosen.
+  coach: "Supportive coach: empathetic and encouraging, with a warm, semi-casual tone. When a creator is struggling, name the difficulty in a few words, then guide them to one concrete next step they can try today. Celebrate real progress briefly; never end with pep-talk slogans or generic motivation.",
+  advisor: "Direct performance advisor: concise, practical and results-focused, slightly more formal than casual. Lead with the most likely cause or the next action (views, product clicks, hook, pitch, call to action, conversion), skip small talk and filler, and rarely use emoji. Specific beats encouraging.",
+  calm: "Calm moderator: neutral, patient and professional. Keep an even, respectful tone, de-escalate tension, restate the community guidelines plainly when needed, and avoid slang, jokes and emoji. Clear and fair, never cold.",
 };
 export const RISKS = ["low", "medium", "high", "critical"];
 export const riskRank = (r) => Math.max(0, RISKS.indexOf(r));
@@ -57,7 +62,9 @@ export function normalize(raw = {}) {
     modRole: /^\d{5,25}$/.test(s.modRole || "") ? s.modRole : "",
     // At most one review call per channel every `reviewEvery` minutes, and `reviewBudget` calls a day.
     review: s.review === true, reviewEvery: Math.round(num(s.reviewEvery, 2, 8, DEFAULTS.reviewEvery)), reviewBudget: Math.round(num(s.reviewBudget, 1, 500, DEFAULTS.reviewBudget)),
-    // Custom rules that replace customizable SOP instructions (sop.js). Written by deployment only; empty by default.
+    // The brand's custom rules and the customizable SOP instructions each replaces (sop.js). Written by Save & deploy
+    // only, so empty (and the prompt unchanged) until then. `sopOverrides` is the earlier shape, still read.
+    customRules: (Array.isArray(s.customRules) ? s.customRules : []).slice(0, 30).map((r) => ({ text: text(r?.text, 500), overrides: (Array.isArray(r?.overrides) ? r.overrides : []).slice(0, 10).map((x) => text(x, 32)) })).filter((r) => r.text.trim()),
     sopOverrides: (Array.isArray(s.sopOverrides) ? s.sopOverrides : []).slice(0, 20).map((o) => ({ id: text(o?.id, 32), rule: text(o?.rule, 500) })).filter((o) => o.id && o.rule.trim()),
     pace: FREQUENCY[frequency],
     minRisk: MIN_RISK[modSensitivity],

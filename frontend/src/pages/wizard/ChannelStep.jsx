@@ -26,17 +26,28 @@ const HOW = [
   ["book", "Use brand knowledge and predefined SOP", "Answers from your guidelines, SOP and approved brand knowledge."],
 ];
 
-/** What the synced channel data can tell us. `canPost` means the bot can both view and send there. */
-function checksFor(c) {
-  const known = c && typeof c.canPost === "boolean";
-  const state = !known ? "unknown" : c.canPost ? "ok" : "bad";
-  return [
-    ["Bot can read messages", state],
-    ["Bot can send replies", state],
-    ["Bot can access message history", "unknown"],
-  ];
+/*
+ * Permission checks from the synced server snapshot (discord.js guild()): the bot's effective permissions in each
+ * channel after role, @everyone and channel overwrites, which roles can see it, and the bot's Message Content intent.
+ * A snapshot from before these fields existed only knows canPost: the rest shows as Not verified until a refresh.
+ */
+const st = (v) => (v === true ? "ok" : v === false ? "bad" : "unknown");
+const permsOf = (c) => (!c ? {} : c.perms || (c.canPost === true ? { view: true, send: true } : {}));
+function readState(p, mc) {
+  if (p.view === false || mc === false) return "bad";
+  return p.view === true && mc === true ? "ok" : "unknown";
 }
-const LABEL = { ok: "Verified", bad: "Missing", unknown: "Not verified" };
+function privacyOf(c) {
+  if (!c || typeof c.everyoneCanView !== "boolean") return { state: "unknown", why: "Refresh the channels to check who can see it." };
+  if (c.everyoneCanView) return { state: "bad", why: `Everyone in the server can see #${c.name}.` };
+  const others = (c.viewRoles || []).filter((r) => !r.mod).map((r) => "@" + r.name);
+  return others.length ? { state: "unknown", why: `Hidden from @everyone, but also visible to ${others.join(", ")}. Check that only moderators have these roles.` } : { state: "ok" };
+}
+function checksFor(c, mc) {
+  const p = permsOf(c);
+  return [["Bot can view the channel", st(p.view)], ["Bot can receive and read messages", readState(p, mc)], ["Bot can send replies", st(p.send)], ["Bot can access message history", st(p.history)], ["Message Content Intent enabled", st(mc)]];
+}
+const LABEL = { ok: "Verified", bad: "Permission missing", unknown: "Not verified" };
 const ICON = { ok: "check", bad: "x", unknown: "help" };
 
 export function ChannelPicker({ channels, value, onChange, id = "wz-channel" }) {
@@ -77,10 +88,27 @@ export function ChannelPicker({ channels, value, onChange, id = "wz-channel" }) 
 const GENERAL_NAMES = ["general-chat", "general", "main-chat"];
 const findGeneral = (channels) => GENERAL_NAMES.map((n) => channels.find((c) => bare(c.name) === bare(n))).find(Boolean) || null;
 
-const MOD_CHECKS = (c) => {
-  const s = !c || typeof c.canPost !== "boolean" ? "unknown" : c.canPost ? "ok" : "bad";
-  return [["Bot can post flags here", s], ["Bot can read moderator guidance", s], ["Bot can send approval messages", s], ["Hidden from ordinary creators", "unknown"]];
+const MOD_CHECKS = (c, mc) => {
+  const p = permsOf(c);
+  return [["Bot can view the channel", st(p.view)], ["Bot can post flagged messages", st(p.send)], ["Bot can receive moderator guidance", readState(p, mc)], ["Bot can send approval messages", st(p.send)], ["Bot can access message history", st(p.history)], ["Hidden from ordinary creators", privacyOf(c).state]];
 };
+
+/** Problems that block Continue (confirmed missing), with what to do about each. */
+function problemsOf(chosen, mod, mc) {
+  const out = [];
+  if (!mod) out.push("Select a Moderator Chat channel.");
+  if (!chosen) out.push("Select a General Chat channel.");
+  if (chosen && mod && chosen.id === mod.id) out.push("General Chat and Moderator Chat must be different channels.");
+  if (mc === false) out.push("The bot’s Message Content Intent is off. Turn it on in the Discord Developer Portal (your app › Bot › Privileged Gateway Intents), then refresh.");
+  for (const [c, label] of [[chosen, "General Chat"], [mod, "Moderator Chat"]]) {
+    if (!c) continue;
+    const p = permsOf(c);
+    const missing = [p.view === false && "View Channel", p.send === false && "Send Messages", p.history === false && "Read Message History"].filter(Boolean);
+    if (missing.length) out.push(`${label} (#${c.name}): the bot is missing ${missing.join(", ")}. In Discord, edit the channel › Permissions and allow these for the bot’s role, then refresh.`);
+  }
+  if (mod && privacyOf(mod).state === "bad") out.push(`Moderator Chat (#${mod.name}) is visible to everyone. In its permissions, deny View Channel for @everyone and allow your moderator role, then refresh.`);
+  return out;
+}
 
 function Checks({ title, chosen, list }) {
   return (
@@ -96,7 +124,8 @@ function Checks({ title, chosen, list }) {
 }
 
 export default function ChannelStep({ type }) {
-  const { view, setView, channels, isAdmin, requestWait, toast } = useApp();
+  const { view, setView, channels, isAdmin, requestWait, toast, gid, guild } = useApp();
+  const mc = typeof guild?.messageContent === "boolean" ? guild.messageContent : null;
   const wz = view.wz || {};
   // The channel list is a stored snapshot of the server; this re-reads it from Discord with the existing sync job.
   const [syncing, setSyncing] = useState(false);
@@ -117,7 +146,10 @@ export default function ChannelStep({ type }) {
   const modOpts = channels.filter((c) => c.id !== channel);
   const mod = channels.find((c) => c.id === modChannel);
   const chosen = channels.find((c) => c.id === channel);
-  const save = (patch) => setView({ wz: { ...wz, type: type.key, channel, modChannel, ...patch } });
+  // Draft only: the channel ids and their server. The live General Chat and moderator settings aren't touched.
+  const save = (patch) => setView({ wz: { ...wz, gid, type: type.key, channel, modChannel, ...patch } });
+  const problems = problemsOf(chosen, mod, mc);
+  const unverified = [...checksFor(chosen, mc), ...MOD_CHECKS(mod, mc)].some(([, x]) => x === "unknown");
 
   return (
     <div className="wz">
@@ -151,10 +183,11 @@ export default function ChannelStep({ type }) {
           <section className="tile">
             <h3 className="wz-h">Channel permissions check</h3>
             <p className="muted wz-sub">What we know about the bot’s access. Anything we can’t confirm yet shows as Not verified.</p>
-            <Checks title="General Chat" chosen={chosen} list={checksFor(chosen)} />
-            <Checks title="Moderator Chat" chosen={mod} list={MOD_CHECKS(mod)} />
-            {[chosen, mod].filter((c) => c?.canPost === false).map((c) => <p key={c.id} className="wz-note warn"><Ico name="shield" />The bot can’t post in #{c.name}. Give its role View Channel and Send Messages there in Discord, or pick another channel.</p>)}
-            {mod && <p className="wz-note"><Ico name="lock" />Make sure #{mod.name} is private: only moderators and the bot should see it.</p>}
+            <Checks title="General Chat" chosen={chosen} list={checksFor(chosen, mc)} />
+            <Checks title="Moderator Chat" chosen={mod} list={MOD_CHECKS(mod, mc)} />
+            {problems.filter((x) => chosen && mod && !x.startsWith("Select")).map((x) => <p key={x} className="wz-note warn"><Ico name="shield" /><span>{x}</span></p>)}
+            {mod && privacyOf(mod).state === "unknown" && <p className="wz-note"><Ico name="lock" /><span>{privacyOf(mod).why}</span></p>}
+            {unverified && <p className="wz-note"><Ico name="help" /><span>{mc === null ? "Discord didn’t confirm the bot’s Message Content Intent. " : ""}Anything Not verified must be confirmed before live deployment. Refresh the channels after changing permissions in Discord.</span></p>}
           </section>
 
           <section className="tile">
@@ -188,8 +221,9 @@ export default function ChannelStep({ type }) {
             <li><Ico name="check" /><span>Sends flagged messages to Moderator Chat for review and approval.</span></li>
           </ul>
           <div className="wz-acts">
-            <button className="btn primary" type="button" disabled={!chosen || !mod || !isAdmin} title={!mod ? "Select a Moderator Chat channel first" : !chosen ? "Select a General Chat channel first" : ""} onClick={() => save({ step: 3 })}>Continue<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={problems.length > 0 || !isAdmin || !gid} title={problems[0] || ""} onClick={() => save({ step: 3 })}>Continue<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => save({ step: 1 })}><Ico name="back" />Back</button>
+            {problems.length > 0 && <p className="muted wz-hint">{problems.length === 1 ? problems[0] : "Fix the issues under Channel permissions check to continue."}</p>}
           </div>
         </aside>
       </div>
