@@ -12,7 +12,8 @@
     "check": "node --disable-warning=ExperimentalWarning scripts/check.js",
     "test:chat": "node --disable-warning=ExperimentalWarning scripts/test-chat.js",
     "test:sop": "node --disable-warning=ExperimentalWarning scripts/test-sop.js",
-    "test:preview": "node --disable-warning=ExperimentalWarning scripts/test-preview.js"
+    "test:preview": "node --disable-warning=ExperimentalWarning scripts/test-preview.js",
+    "test:bots": "node --disable-warning=ExperimentalWarning scripts/test-bots.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

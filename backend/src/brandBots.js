@@ -106,35 +106,54 @@ export function startBrandBots(onEvent) {
   if (bots.size) console.log(`Customer bots: ${bots.size} restored`);
 }
 
-/**
- * Give the workspace's bot the brand's name and picture as its Discord profile (what creators see in DMs).
- * Only this workspace's bot is changed. Returns a warning when Discord refused, or null.
- */
-export async function applyOwnProfile(ns, { name, avatar }) {
-  const b = bots.get(ns);
-  if (!b || b.invalid) return null;
-  const username = String(name || "").trim().slice(0, 32);
-  // Only send what changed: Discord allows a bot about two renames an hour, so a repeat must not use one up.
+/** Remember the bot's identity exactly as Discord reports it (id, name, picture), for the app to show. */
+function remember(ns, bot) {
+  if (!bot?.id) return;
   const meta = store.get(ns, "integrations/bot") || {};
-  const current = (await b.client.info()).bot?.name;
-  const avatarSig = avatar?.startsWith("data:image/") ? createHash("sha1").update(avatar).digest("hex") : "";
+  if (meta.botId === bot.id && meta.name === bot.name && meta.avatar === bot.avatar) return;
+  q.profile.run(bot.name, bot.avatar, now(), ns);
+  store.set(ns, "integrations/bot", { ...meta, own: true, botId: bot.id, name: bot.name, avatar: bot.avatar, syncedAt: now() });
+}
+
+/**
+ * Apply a name and picture to the workspace's own bot's Discord profile (what creators see in DMs, and its name in
+ * the server). Only this workspace's bot is changed. `avatar`: a new picture as a data URL (anything else keeps the
+ * current one); `removeAvatar` clears it. Returns `{ error }` when Discord refused or the bot can't be changed,
+ * otherwise `{ bot }` as Discord now reports it. Nothing is stored unless Discord confirmed it.
+ */
+export async function applyOwnProfile(ns, { name, avatar, removeAvatar = false }) {
+  const b = bots.get(ns);
+  if (!b) return { error: NO_BOT };
+  if (b.invalid) return { error: BAD_TOKEN };
+  const username = String(name || "").trim().slice(0, 32);
+  b.client.reset(); // compare with Discord as it is now, not a cached copy
+  const info = await b.client.info();
+  if (!info.configured) return { error: "Couldn’t reach your bot on Discord: " + (info.error || "no answer") };
+  const meta = store.get(ns, "integrations/bot") || {};
+  const avatarSig = typeof avatar === "string" && avatar.startsWith("data:image/") ? createHash("sha1").update(avatar).digest("hex") : "";
+  const rename = username && username !== info.bot.name;
+  const bad = rename ? badBotName(username) : null;
+  if (bad) return { error: bad };
+  // Only send what changed: Discord allows a bot about two renames an hour, so a repeat must not use one up.
   const body = {
-    ...(username !== current && !badBotName(username) ? { username } : {}),
-    ...(avatarSig && avatarSig !== meta.avatarSig ? { avatar } : {}),
+    ...(rename ? { username } : {}),
+    ...(avatarSig && avatarSig !== meta.avatarSig ? { avatar } : removeAvatar && info.bot.avatar ? { avatar: null } : {}),
   };
-  if (!Object.keys(body).length) return null;
+  if (!Object.keys(body).length) { remember(ns, info.bot); return { bot: info.bot }; }
   try {
     await b.client.call("PATCH", "/users/@me", body);
-    b.client.reset();
-    const info = await b.client.info();
-    if (info.configured) q.profile.run(info.bot.name, info.bot.avatar, now(), ns);
-    store.set(ns, "integrations/bot", { ...meta, ...(body.username ? { name: username } : {}), ...(body.avatar ? { avatarSig } : {}) });
-    return null;
   } catch (e) {
     // Discord limits how often a bot may rename itself (about twice an hour).
-    return e.status === 429 || /too many|rate/i.test(e.message) ? "Discord only lets a bot change its name a couple of times an hour. The new name applies in the server now; save again later for DMs."
-      : "Couldn’t update the bot’s Discord profile: " + e.message;
+    return { error: e.status === 429 || /too many|rate/i.test(e.message) ? "Discord only lets a bot change its name a couple of times an hour. Nothing was changed; try again later."
+      : "Discord didn’t accept the change: " + e.message };
   }
+  b.client.reset();
+  const after = await b.client.info();
+  const bot = after.configured ? after.bot : { ...info.bot, ...(rename ? { name: username } : {}) };
+  remember(ns, bot);
+  const m = store.get(ns, "integrations/bot") || {};
+  if ("avatar" in body) store.set(ns, "integrations/bot", { ...m, avatarSig: body.avatar ? avatarSig : "" });
+  return { bot };
 }
 
 /** Discord's rules for a bot's name, in words; null when it's fine. */
@@ -221,7 +240,9 @@ async function view(ns) {
   const b = bots.get(ns);
   const row = q.all.all().find((r) => r.ns === ns);
   if (!b) return { own: false, portal: PORTAL, error: row?.error || null };
+  if (!b.invalid) b.client.reset(); // "Check again" reads the bot as Discord has it now (renamed in the Developer Portal, say)
   const info = b.invalid ? { configured: false } : await b.client.info();
+  if (info.configured) remember(ns, info.bot);
   let inGuild = null, intents = null;
   if (info.configured) {
     if (gid) {

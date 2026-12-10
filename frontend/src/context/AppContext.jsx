@@ -79,7 +79,8 @@ export function AppProvider({ children }) {
     const guilds = db.list("discord").sort((a, b) => a.guildName.localeCompare(b.guildName));
     const guild = guilds.find((g) => g.guildId === gid) || null;
     const channels = guild?.channels || EMPTY;
-    const base = { ws, gid, guilds, guild, channels, drafts: EMPTY, building: EMPTY, dms: EMPTY, customs: EMPTY, members: null, allow: null };
+    // ownBot: the workspace’s own bot exactly as Discord reports it ({ botId, name, avatar }), kept in step by the server.
+    const base = { ws, gid, guilds, guild, channels, ownBot: db.get("integrations/bot"), drafts: EMPTY, building: EMPTY, dms: EMPTY, customs: EMPTY, members: null, allow: null };
     if (!gid) {
       // Time zone / week start picked in setup before there is a server live on the workspace until then.
       return { ...base, cfg: { botName: DEFAULT_BOT, modChannel: "", ...defaultPrefs(), ...(ws.prefs || {}) }, autos: defaultAutos(channels), ob: defaultOb(), scoring: defaultScoring() };
@@ -211,7 +212,10 @@ export function AppProvider({ children }) {
     range, setRange, refreshKey, refresh, money,
     ...derived, canPost, chName,
     flagsOpen: derived.flagSignal?.open || 0,
-    botName: derived.cfg.botName || DEFAULT_BOT, botAvatar: ws.bot?.avatar || "",
+    // The bot creators actually see: the connected bot’s name in the server (or its Discord profile name) and its real
+    // Discord picture. The name and picture saved in the app only fill in before a bot is connected.
+    botName: (derived.ownBot?.botId && (derived.guild?.botName || derived.ownBot.name)) || derived.cfg.botName || DEFAULT_BOT,
+    botAvatar: (derived.ownBot?.botId ? derived.ownBot.avatar : ws.bot?.avatar) || "",
     crmLive: !!conn.crm && conn.crm !== "sample", // "cruva", "euka" or "reacher" when a CRM is connected
     crmConn: conn.crmConnection || null, // the workspace's own key: { provider, last4, shops, connectedAt, readable } or null
     connectCrm, disconnectCrm, reloadCrm,

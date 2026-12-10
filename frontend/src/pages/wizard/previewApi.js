@@ -10,7 +10,7 @@
  * `t` is the simulated clock in minutes (the 24-hour moderator wait).
  */
 
-export const PREVIEW_EMPTY = { active: "", msgs: [], scenarios: {}, clock: 0, testedConfig: null, aiCalls: 0, session: "", real: false, applied: [] };
+export const PREVIEW_EMPTY = { active: "", msgs: [], clock: 0, testedConfig: null, aiCalls: 0, session: "", real: false, applied: [] };
 /** A preview session id (the server ties Preview Test cases in the real Moderator Chat to it). */
 export const newSession = () => (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12)).toLowerCase();
 const ROLE = { creator: "creator", ai: "bot", mod: "moderator" };

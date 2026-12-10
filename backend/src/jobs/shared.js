@@ -12,6 +12,11 @@ export const ID_RE = /^[A-Za-z0-9]+$/;
 
 export const workspace = (ns) => store.get(ns, "workspace/main") || {};
 export const cfgOf = (ns, gid) => store.get(ns, "config/" + gid) || {};
+/**
+ * The name creators see for the workspace’s own bot, from Discord: its name in the server (nickname or profile, as
+ * last synced), else its Discord profile name. The name saved in the app settings only fills in when neither is known.
+ */
+export const botNameOf = (ns, gid) => store.get(ns, "discord/" + gid)?.botName || store.get(ns, "integrations/bot")?.name || cfgOf(ns, gid).botName || "Bot";
 export const autosOf = (ns, gid) => store.get(ns, "automations/" + gid)?.items || {};
 export const obOf = (ns, gid) => ({
   welcome: "Hey {first_name}, welcome to {server}! 👋 A few quick questions so we can set you up.",

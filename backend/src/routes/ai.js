@@ -2,7 +2,7 @@
  * Signed-in routes for the AI builders (automations, community layout) and the colors generated cards use.
  */
 import { store } from "../store.js";
-import { cfgOf } from "../jobs.js";
+import { botNameOf, cfgOf } from "../jobs.js";
 import { ai } from "../ai.js";
 import { DEFAULT_THEME, brandInfo } from "../brandTheme.js";
 import { fail, readJson, send } from "./http.js";
@@ -17,7 +17,7 @@ export async function aiRoute({ req, res, p, m, user, ns, needAdmin }) {
     const owner = store.owner(ns);
     try {
       const out = await ai.buildAutomation({
-        brand: owner?.brand || "the brand", botName: cfg.botName || "the bot", voice: cfg.tone || "",
+        brand: owner?.brand || "the brand", botName: gid ? botNameOf(ns, String(gid)) : "the bot", voice: cfg.tone || "",
         channels: (Array.isArray(channels) ? channels : []).slice(0, 200).map((c) => ({ id: String(c.id), name: String(c.name).slice(0, 100) })),
         spec, chat: Array.isArray(chat) ? chat.filter((x) => Array.isArray(x) && typeof x[1] === "string") : [], message: message.slice(0, 2000),
       });

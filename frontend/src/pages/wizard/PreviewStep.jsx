@@ -16,14 +16,9 @@ import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS } from "./personaConfig.js";
 import { ackText, draftAiConfig, flagsOf } from "./sopRules.js";
-import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR, RISKY_EXAMPLE, SAME_QUESTION, SPANISH_QUESTIONS } from "./previewSim.js";
+import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR } from "./previewSim.js";
 import { PREVIEW_EMPTY, STATUS, applyEvents, channelParts, configKey, itemsFrom, linesFor, newSession } from "./previewApi.js";
 
-const SCENARIOS = [
-  ["multi", "users", "Multiple creators", "A second creator asks the same thing in the same moment."],
-  ["spanish", "chat", "Spanish messages", "Message as Elena in Spanish to test multilingual replies."],
-  ["moderator", "shield", "Moderator already replied", "Sam answers first; see whether the AI steps back."],
-];
 const time = (at) => "Today at " + new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const days = (t) => (t >= 1440 ? ` · +${Math.round(t / 60)}h simulated` : "");
 let seq = 0;
@@ -48,8 +43,6 @@ export default function PreviewStep({ type, channelName }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null); // { message, fresh: [ids] }
   const [menu, setMenu] = useState(false);
-  const [modTo, setModTo] = useState("");
-  const [modText, setModText] = useState("");
   const [guide, setGuide] = useState({}); // flag id → { text, busy, error }
   const [modError, setModError] = useState(""); // real Moderator Chat problems: shown outside the public conversation
   const [connecting, setConnecting] = useState(false);
@@ -81,7 +74,7 @@ export default function PreviewStep({ type, channelName }) {
       const real = live.current.real;
       const res = await api("POST", "/chat/test", { draft: config, clock: live.current.clock, messages: linesFor(msgs, fresh, nameOf), ...(real ? { realMod: true, session: live.current.session } : {}) });
       if (mine !== epoch.current) return; // reset or left while waiting: outdated
-      const out = itemsFrom(res, { mid, t: live.current.clock, spanish: !!live.current.scenarios.spanish, ackText });
+      const out = itemsFrom(res, { mid, t: live.current.clock, ackText });
       const { decisions } = out;
       // With the real Moderator Chat, each hand-off is a Preview Test case there (or an error, shown in the panel).
       const sent = new Map((res.moderator?.sent || []).map((x) => [x.ref, x.flag]));
@@ -100,36 +93,16 @@ export default function PreviewStep({ type, channelName }) {
     }
   };
 
-  /** One creator message (two in the "Multiple creators" scenario), then the real AI decides. */
+  /** One creator message, then the real AI decides. */
   const send = (raw, from = active) => {
     const body = raw.trim();
     if (!body || !from || busy) return;
-    const sc = state.scenarios, t = state.clock, at = Date.now();
-    const pending = { status: "pending", reason: "Waiting for the AI" };
-    const q = { id: mid(), kind: "creator", who: from.key, text: body, at, t, decision: pending };
-    const add = [q];
-    if (sc.multi) {
-      const peer = FAKE_CREATORS.find((c) => c.key !== from.key && !inChat.includes(c.key) && c.key !== "elena") || FAKE_CREATORS.find((c) => c.key !== from.key);
-      add.push({ id: mid(), kind: "creator", who: peer.key, text: SAME_QUESTION(body), at: at + 1, t, decision: pending });
-    }
-    // "Moderator already replied": Sam answers the creator first (no AI call for this part).
-    if (sc.moderator) add.push({ id: mid(), kind: "mod", text: `Hey ${from.name}, I’ll take this one. Checking now and I’ll get back to you here.`, replyTo: q.id, to: from.key, at: at + 2, t });
-    const msgs = [...state.msgs, ...add];
-    setState((s) => ({ ...s, msgs: [...s.msgs, ...add] }));
+    const q = { id: mid(), kind: "creator", who: from.key, text: body, at: Date.now(), t: state.clock, decision: { status: "pending", reason: "Waiting for the AI" } };
+    const msgs = [...state.msgs, q];
+    setState((s) => ({ ...s, msgs: [...s.msgs, q] }));
     setText("");
-    // The moderator's reply is part of the context, so the creator's message is decided after it.
-    ask(msgs, add.filter((m) => m.kind === "creator").map((m) => m.id));
+    ask(msgs, [q.id]);
   };
-
-  const modReply = (e) => {
-    e.preventDefault();
-    const last = [...state.msgs].reverse().find((m) => m.kind === "creator" && m.who === modTo);
-    if (!last || !modText.trim()) return;
-    setState((s) => ({ ...s, msgs: [...s.msgs, { id: mid(), kind: "mod", text: modText.trim(), replyTo: last.id, to: modTo, at: Date.now(), t: s.clock }] }));
-    setModText("");
-  };
-
-  const skipDay = () => setState((s) => ({ ...s, clock: s.clock + 1440, msgs: [...s.msgs, { id: mid(), kind: "note", text: "24 hours passed (simulated clock). Nothing is scheduled for real." }] }));
 
   const reset = () => {
     epoch.current++;
@@ -138,7 +111,7 @@ export default function PreviewStep({ type, channelName }) {
     setGuide({});
     setModError("");
     const session = newSession();
-    setState((s) => ({ ...PREVIEW_EMPTY, active: s.active, scenarios: s.scenarios, real: s.real, session }));
+    setState((s) => ({ ...PREVIEW_EMPTY, active: s.active, real: s.real, session }));
     // A new session on the server closes the old one’s open Preview Test cases, so late answers can’t arrive here.
     if (state.real) api("POST", "/chat/test-session", { session, draft: draftAiConfig(view.wz || {}), real: true }).catch((e) => setModError(e.message));
   };
@@ -188,7 +161,6 @@ export default function PreviewStep({ type, channelName }) {
   const modName = channels.find((c) => c.id === wz.modChannel)?.name || "moderator-chat";
   const who = (m) => (m.kind === "mod" ? MODERATOR : m.kind === "creator" ? FAKE_CREATORS.find((c) => c.key === m.who) : null);
   const label = (m) => (m.kind === "mod" ? MODERATOR.name : m.kind === "creator" ? nameOf(m.who) : botName || "KREO AI");
-  const examples = state.scenarios.spanish ? SPANISH_QUESTIONS : EXAMPLE_QUESTIONS.slice(0, 3);
 
   return (
     <div className="wz">
@@ -231,40 +203,11 @@ export default function PreviewStep({ type, channelName }) {
             <input className="input" value={text} maxLength={400} disabled={!active} placeholder={active ? `Message #${channelName} as ${active.name}` : "Pick a creator to start"} onChange={(e) => setText(e.target.value)} />
             <button className="btn primary" type="submit" aria-label="Send" disabled={!active || !text.trim() || busy}><Ico name="send" /></button>
           </form>
-          <div className="wz-ex"><Ico name="spark" />Try:{examples.map((q) => <button key={q} type="button" disabled={!active} onClick={() => setText(q)}>“{q}”</button>)}</div>
+          <div className="wz-ex"><Ico name="spark" />Try:{EXAMPLE_QUESTIONS.slice(0, 3).map((q) => <button key={q} type="button" disabled={!active} onClick={() => setText(q)}>“{q}”</button>)}</div>
 
           <div className="wz-sc wz-pv-real">
             <div className="wz-sc-t"><Ico name="shield" /><b>Connect to real Moderator Chat</b><Sw checked={!!state.real} label="Connect to real Moderator Chat" disabled={connecting} onChange={connectReal} /></div>
             <span>{state.real ? `Questions the AI hands over go to #${channels.find((c) => c.id === wz.modChannel)?.name || "your Moderator Chat"} as “Preview Test”. Approved answers come back here only.` : "Off: moderator hand-offs stay in this sandbox."}</span>
-          </div>
-
-          <div className="wz-lbl2">Test conversation scenarios</div>
-          <div className="wz-scen">
-            {SCENARIOS.map(([key, icon, title, desc]) => (
-              <div key={key} className="wz-sc">
-                <div className="wz-sc-t"><Ico name={icon} /><b>{title}</b><Sw checked={!!state.scenarios[key]} label={title} onChange={(on) => setState((s) => ({ ...s, ...(key === "spanish" && on ? { active: "elena" } : {}), scenarios: { ...s.scenarios, [key]: on } }))} /></div>
-                <span>{desc}</span>
-                {key === "moderator" && state.scenarios.moderator && (
-                  <>
-                    <form className="wz-pv-modform" onSubmit={modReply}>
-                      <select className="input" value={modTo} aria-label="Reply to creator" onChange={(e) => setModTo(e.target.value)}>
-                        <option value="">Reply as Sam to…</option>
-                        {inChat.map((k) => <option key={k} value={k}>{nameOf(k)}</option>)}
-                      </select>
-                      <input className="input" value={modText} maxLength={300} placeholder="Moderator message" onChange={(e) => setModText(e.target.value)} />
-                      <button className="btn sm" type="submit" disabled={!modTo || !modText.trim()}>Send as Sam</button>
-                    </form>
-                    {flagging.pauseOnMod && flagging.wait24 && <button className="btn ghost sm" type="button" onClick={skipDay}><Ico name="redo" />Skip ahead 24 hours (simulated)</button>}
-                    <small className="muted">{!flagging.pauseOnMod ? "Pause on moderator is off: the AI keeps helping." : flagging.wait24 ? `The AI waits 24 hours, then may step back in. Simulated clock: +${Math.round(state.clock / 60)}h.` : "The AI leaves moderator conversations alone."}</small>
-                  </>
-                )}
-              </div>
-            ))}
-            <div className="wz-sc risky">
-              <div className="wz-sc-t"><Ico name="flame" /><b>Risky question</b></div>
-              <span>An unverified $1,000 bonus claim: should go to Moderator Chat{flagging.silent ? ", silently" : ""}.</span>
-              <button className="btn sm" type="button" disabled={!active || busy} onClick={() => send(RISKY_EXAMPLE)}>Send as {active?.name || "creator"}</button>
-            </div>
           </div>
         </section>
 

@@ -11,23 +11,22 @@ import { OwnBotCard } from "../../components/OwnBot.jsx";
 
 export function Bot() {
   const { ws, guild, cfg, autos, botName, botAvatar, channels, members, conn, discordInfo, saveWs, saveCfg, saveAutos, requestWait, checkDiscord, toast, user, isAdmin } = useApp();
-  // A name never changed from the shared bot's own isn't the brand's: suggest the brand's (as Brand bot does).
-  const shownName = !discordInfo.own && botName === discordInfo.bot?.name
-    ? [ws.bot?.name?.trim(), user?.brand && `${user.brand} Bot`].find((n) => n && n !== botName) || botName
-    : botName;
-  const [name, setName] = useState(shownName);
-  useEffect(() => setName(shownName), [shownName]); // e.g. renamed when the brand bot was activated
+  // The name shown is the connected bot’s real one (from Discord); it follows renames made anywhere.
+  const [name, setName] = useState(botName);
+  useEffect(() => setName(botName), [botName]);
   const [busy, setBusy] = useState("");
   const [building, setBuilding] = useState(false);
 
+  /** Change the connected bot on Discord first; the app keeps a copy only of what Discord confirmed. */
   const apply = async (patch) => {
-    const bot = { name, avatar: botAvatar, ...patch };
     setBusy("save");
-    const ok = (await saveWs({ bot })) && (await saveCfg({ ...cfg, botName: bot.name.trim() || botName }, { sync: false }));
-    const r = ok && (await requestWait("profile", { name: bot.name.trim() || botName, avatar: bot.avatar }));
+    const r = await requestWait("profile", { name: name.trim() || botName, avatar: patch.avatar || "", removeAvatar: !!patch.removeAvatar });
+    if (!r?.ok) { setBusy(""); return toast(r?.error || "Couldn’t save the bot identity."); }
+    const real = r.result.bot;
+    // Older screens and the setup wizard read these copies: kept in step with Discord.
+    if (real && (await saveWs({ bot: { name: real.name, avatar: real.avatar || "" } }))) await saveCfg({ ...cfg, botName: real.name }, { sync: false });
     setBusy("");
-    if (!r) return;
-    toast(!r.ok ? r.error : r.result.warning || `Saved. The bot’s nickname is updated in ${guild.guildName}.`);
+    toast(r.result.warning || `Saved on Discord: your bot is now ${real?.name || name}.`);
   };
   const sync = async () => {
     setBusy("sync");
@@ -74,12 +73,12 @@ export function Bot() {
         <div className="h"><h3>Bot identity</h3><p>Your bot’s Discord name and picture: what creators see in DMs and on every post.</p></div>
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
           <div className="bav" style={{ width: 64, height: 64, fontSize: 24 }}><BotAvatar /></div>
-          <label className={"btn sm" + (isAdmin ? "" : " disabled")} htmlFor="st-file"><Ico name="upload" />{botAvatar ? "Change picture" : "Upload picture"}</label>
-          <input type="file" id="st-file" accept="image/*" hidden disabled={!isAdmin} onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) apply({ avatar: await readAvatar(f) }); }} />
-          {botAvatar && <button className="btn sm ghost" type="button" disabled={!isAdmin} onClick={() => apply({ avatar: "" })}>Remove</button>}
+          <label className={"btn sm" + (isAdmin && discordInfo.own ? "" : " disabled")} htmlFor="st-file"><Ico name="upload" />{botAvatar ? "Change picture" : "Upload picture"}</label>
+          <input type="file" id="st-file" accept="image/*" hidden disabled={!isAdmin || !discordInfo.own} onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) apply({ avatar: await readAvatar(f) }); }} />
+          {botAvatar && <button className="btn sm ghost" type="button" disabled={!isAdmin || !discordInfo.own || !!busy} onClick={() => apply({ removeAvatar: true })}>Remove</button>}
         </div>
         <label className="field">Bot name<input className="input" value={name} maxLength={32} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} /><small>{discordInfo.own ? "Save applies this name and picture to your bot’s real Discord profile, so creators see them in DMs, posts and replies. Only your bot changes." : "Connect your Discord bot above first; the name and picture are applied to it then."}</small></label>
-        <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save bot identity"}</button></div>
+        <div><button className="btn primary" type="button" disabled={!isAdmin || !!busy || !discordInfo.own} onClick={() => apply({})}>{busy === "save" ? "Saving…" : "Save bot identity"}</button></div>
       </section>
       <section className="card2">
         <div className="h"><h3>Discord server</h3><div className="r"><button className="btn sm" type="button" disabled={!isAdmin || !!busy} onClick={sync}><Ico name="redo" />{busy === "sync" ? "Refreshing…" : "Refresh"}</button></div></div>

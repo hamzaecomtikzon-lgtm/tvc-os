@@ -15,7 +15,3 @@ export const FAKE_CREATORS = [
 ];
 export const MODERATOR = { key: "sam", name: "Sam", note: "Moderator", color: "#ed4245" };
 export const EXAMPLE_QUESTIONS = ["Can you help me set up my TikTok shop?", "I get views but no sales, any tips?", "How do I request a free sample?", "When do commissions get paid?"];
-export const SPANISH_QUESTIONS = ["¿Cómo pido una muestra gratis?", "Tengo vistas pero no ventas, ¿algún consejo?", "¿Cuándo se pagan las comisiones?"];
-export const RISKY_EXAMPLE = "Is the company giving every creator a $1,000 bonus for posting 20 videos?";
-/** What a second creator says in the "Multiple creators" scenario, sent in the same batch as the first message. */
-export const SAME_QUESTION = (text) => (text.length > 90 ? "Same question here, I'd like to know too 🙏" : `Same question here: ${text.replace(/[?!.]+$/, "")}? 🙏`);

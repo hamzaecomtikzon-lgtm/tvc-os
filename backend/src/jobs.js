@@ -9,7 +9,7 @@
  * handlers/ (each job type: setup, posts, dms), run.js (startJob), auditJob.js (audit
  * entries for jobs) and schedule.js (the scheduler). This file only re-exports them.
  */
-export { autosOf, cfgOf, claimedByOther, obOf, tellMods } from "./jobs/shared.js";
+export { autosOf, botNameOf, cfgOf, claimedByOther, obOf, tellMods } from "./jobs/shared.js";
 export { reviewPrompt } from "./jobs/review.js";
 export { approveDrafts, postDue, reviewable } from "./jobs/approve.js";
 export { replyDm } from "./jobs/handlers/dms.js";
