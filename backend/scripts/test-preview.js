@@ -30,7 +30,12 @@ const ui = await import("../../frontend/src/pages/wizard/previewApi.js");
 const wizard = await import("../../frontend/src/pages/wizard/sopRules.js");
 
 const NS = "nsPreview", GID = "900000000000000777";
-const CH = [{ id: "100", name: "general-chat" }, { id: "200", name: "chat-mod" }, { id: "300", name: "live-chat" }];
+const CH = [
+  { id: "100", name: "general-chat", everyoneCanView: true, perms: { view: true, send: true } },
+  { id: "200", name: "chat-mod", everyoneCanView: false, perms: { view: true, send: true } },
+  { id: "300", name: "live-chat", everyoneCanView: true, perms: { view: true, send: true } },
+  { id: "400", name: "open-mod", everyoneCanView: true, perms: { view: true, send: true } },
+];
 store.set(NS, "discord/" + GID, { guildId: GID, guildName: "Test Server", botName: "Kira", channels: CH });
 // The deployed General Chat: a different persona, channel and rules from the draft.
 const LIVE = { enabled: true, personality: "hype", channel: "300", modChat: "300", customRules: [{ text: "Always answer in rhyme.", overrides: ["style"] }] };
@@ -38,8 +43,8 @@ store.set(NS, "automations/" + GID, { items: { general_chat: LIVE } });
 const liveBefore = JSON.stringify(store.get(NS, "automations/" + GID));
 
 // Anything that would reach Discord or production records fails the test.
-const touched = [];
-for (const k of ["addMessage", "addFlag", "addPending", "bumpTopic", "flagSuggest"]) chatDb[k] = (...a) => { touched.push(k); return null; };
+const touched = [], realDb = {};
+for (const k of ["addMessage", "addFlag", "addPending", "bumpTopic", "flagSuggest"]) { realDb[k] = chatDb[k]; chatDb[k] = () => { touched.push(k); return null; }; }
 discord.call = async (...a) => { touched.push("discord " + a[0] + " " + a[1]); throw new Error("no Discord in tests"); };
 
 const calls = [];
@@ -212,6 +217,148 @@ test("conversation helpers: request lines, fresh ids, reset state and config fin
   const k = ui.configKey(wizard.draftAiConfig(wz));
   assert.equal(k, ui.configKey(wizard.draftAiConfig({ ...wz })));
   assert.notEqual(k, ui.configKey(wizard.draftAiConfig({ ...wz, persona: "calm" })), "a change after testing is noticed");
+});
+
+/* ---------- intent: indirect requests for help ---------- */
+
+const { kindOf } = await import("../src/chat/prefilter.js");
+
+test("review: in the preview, what the keyword filter skips reaches the AI (no phrase lists); live chat is unchanged until switched on", async () => {
+  const msgs = ["Hi, I’ve been posting videos for three weeks and still haven’t made a single sale :(", "my views went from 2k to 200 this week", "honestly thinking about whether this is for me"];
+  for (const text of msgs) assert.equal(kindOf({ text }), kindOf({ text }) === "candidate" ? "candidate" : "talk", "the shared prefilter itself is unchanged");
+  calls.length = 0;
+  stub({ replies: [] });
+  const res = await dryRun(NS, GID, msgs.map((text, i) => C("r" + i, ["sarah", "mike", "alex"][i], text, { new: true })), { draft: DRAFT() });
+  assert.equal(calls.length, 1, "one batched decision for all of them");
+  assert.ok(calls[0].user.includes("New messages to decide on (ids): t1, t2, t3"));
+  assert.ok(res.decisions.every((d) => d.status === "silent" && /wasn’t needed/.test(d.reason)), "the AI, not a keyword list, decided");
+  calls.length = 0;
+  const quiet = await dryRun(NS, GID, ["lol nice", "ok thanks!", "gm"].map((text, i) => C("q" + i, "alex", text, { new: true })), { draft: DRAFT() });
+  assert.equal(quiet.asked, false);
+  assert.equal(calls.length, 0, "obvious chatter never costs a call");
+  assert.equal(chatSettings(NS, GID).review, false, "live General Chat review stays off");
+});
+
+test("a frustrated creator with no question is decided by the AI, with the team’s approved training in front of it", async () => {
+  const rule = training.create(NS, GID, { type: "instruction", scope: "always", title: "Empathy first", body: "When a creator is frustrated about sales, acknowledge it first, then give one concrete tip." }, { status: "active", by: "t" });
+  calls.length = 0;
+  stub({ replies: [{ reply_to: "t2", text: "Three weeks with no sale is rough. Try putting the product in the first two seconds.", confidence: 85 }] });
+  const res = await dryRun(NS, GID, [C("a", "elena", "How do I request a free sample?"), C("b", "sarah", "Hi, I’ve been posting videos for three weeks and still haven’t made a single sale :(", { new: true })], { draft: DRAFT() });
+  assert.equal(calls.length, 1, "one batched call");
+  assert.ok(calls[0].user.includes("New messages to decide on (ids): t2"));
+  assert.ok(calls[0].system.includes("acknowledge it first"), "approved training shapes the decision");
+  assert.deepEqual(res.decisions.map((d) => [d.ref, d.status]), [["b", "replied"]]);
+  assert.equal(res.replies[0].to, "t2", "attached to Sarah’s message, not Elena’s");
+  training.remove?.(NS, rule.id);
+});
+
+test("silent flagging is enforced in delivery: a reply the AI wrote for a flagged message is held back", async () => {
+  stub({ replies: [{ reply_to: "t1", text: "I’ve flagged this for the team!", confidence: 95 }], flags: [{ message_id: "t1", category: "needs_human", risk: "medium", reason: "Unverified campaign.", acknowledgement: "", suggested_response: "", ask_moderators: "Daniel asks about campaigns. Anything planned?" }] });
+  const res = await dryRun(NS, GID, [C("a", "daniel", "Is the company launching any new incentive campaigns this month?", { new: true })], { draft: DRAFT() });
+  assert.equal(res.replies[0].sent, false);
+  assert.match(res.replies[0].why, /waits for a moderator/);
+  assert.equal(res.flags[0].ask, "Daniel asks about campaigns. Anything planned?", "the AI’s natural question for the moderators");
+  const { items } = ui.itemsFrom(res, { mid: () => "z", t: 0, ackText: wizard.ackText });
+  assert.deepEqual(items.map((m) => m.kind), ["flag"], "nothing public");
+});
+
+test("preview text: Discord channel ids show as readable names, unknown ones aren’t invented", () => {
+  assert.deepEqual(ui.channelParts("Head to <#1575248854679560192> or <#987654321>.", [{ id: "1575248854679560192", name: "request-samples" }]), ["Head to ", { channel: "request-samples" }, " or ", { channel: null }, "."]);
+});
+
+/* ---------- the real Moderator Chat (Discord mocked) ---------- */
+
+const pm = await import("../src/chat/previewMod.js");
+const flagsMod = await import("../src/chat/flags.js");
+const { draftFor } = await import("../src/chat/assist.js");
+const { previewDoc } = await import("../src/chat/previewDoc.js");
+const ME = { name: "Owner", type: "user" };
+const posts = [], edits = [];
+const realDiscord = () => {
+  Object.assign(chatDb, realDb);
+  discord.send = async (channel, text, opts) => { posts.push({ channel, text, opts }); return { id: "d" + posts.length }; };
+  discord.edit = async (channel, id, body) => { edits.push({ channel, id, body }); return {}; };
+  discord.channelPrivacy = async () => privacy;
+};
+let privacy = { private: true, reasons: [] };
+const S1 = "aaaaaaaa-1111-2222-3333-444444444444", S2 = "bbbbbbbb-1111-2222-3333-444444444444";
+const RISKY = { flags: [{ message_id: "t1", category: "needs_human", risk: "medium", reason: "Unverified incentive campaign.", acknowledgement: "", suggested_response: "", recommended_action: "Confirm whether a campaign is planned.", ask_moderators: "Daniel is asking whether we have any upcoming incentive campaigns. Can you confirm what I should tell him?" }] };
+const turn = async (session, ref = "q1", text = "Is the company launching any new incentive campaigns this month?") => {
+  stub(RISKY);
+  const lines = [C(ref, "daniel", text, { new: true })];
+  const res = await dryRun(NS, GID, lines, { draft: DRAFT() });
+  return pm.escalate(NS, GID, { session, draft: DRAFT(), res, lines }, ME);
+};
+
+test("real Moderator Chat: privacy is read from Discord (roles, member overrides); unconfirmed means nothing is sent", async () => {
+  realDiscord();
+  privacy = { private: false, reasons: ["the Creators role can see it"] };
+  await assert.rejects(pm.startSession(NS, GID, { session: S1, draft: DRAFT(), real: true }, ME), /isn’t confirmed private.*Creators role/);
+  assert.equal(posts.length, 0);
+});
+
+test("real Moderator Chat: only a verified private channel; Preview Test alert with the AI’s question and context", async () => {
+  realDiscord();
+  privacy = { private: true, reasons: [] };
+  await assert.rejects(pm.startSession(NS, GID, { session: S1, draft: DRAFT({ modChannel: "400" }), real: true }, ME), /visible to everyone/);
+  await assert.rejects(pm.startSession(NS, GID, { session: "x", draft: DRAFT(), real: true }, ME), /session/);
+  await pm.startSession(NS, GID, { session: S1, draft: DRAFT(), real: true }, ME);
+  const out = await turn(S1);
+  assert.equal(out.error, "");
+  assert.equal(out.sent.length, 1);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].channel, "200", "only the selected Moderator Chat");
+  assert.match(posts[0].text, /Preview Test/);
+  assert.match(posts[0].text, /Daniel is asking whether we have any upcoming incentive campaigns/);
+  assert.match(posts[0].text, /incentive campaigns this month/);
+  assert.ok(!posts.some((p) => p.channel === "100"), "nothing in General Chat");
+  const again = await turn(S1);
+  assert.equal(posts.length, 1, "the same question isn’t sent twice");
+  assert.equal(again.sent[0].flag, out.sent[0].flag);
+  assert.equal(flagsMod.listFlags(NS, GID).open.length, 0, "Preview Test cases stay out of real cases");
+  assert.equal(chatDb.openFlags(NS, GID), 0);
+});
+
+test("a moderator’s reply becomes a natural draft (draft settings), lasting guidance becomes a training suggestion only", async () => {
+  const flag = chatDb.flagByMessage(NS, "pv:" + S1 + ":q1");
+  calls.length = 0;
+  stub({ response: "We’re planning an incentive campaign in about two weeks; details are still being finalised.", problem: "", fact: "", fact_days: 0, fact_until: "", lesson: "When creators ask about upcoming campaigns, share only confirmed details." });
+  const before = training.list(NS, GID).filter((e) => e.status === "active").length;
+  const { flag: v, lesson } = await draftFor(NS, flag.id, "We plan one in two weeks, details not final. From now on only share confirmed campaign details.", { actor: ME, via: "discord" });
+  assert.ok(calls[0].system.includes(PERSONALITIES.coach), "drafted with the wizard persona, not the deployed one");
+  assert.equal(v.suggestion.startsWith("We’re planning"), true);
+  assert.equal(lesson.status, "suggested", "needs a separate approval");
+  assert.equal(lesson.type, "instruction");
+  assert.equal(training.list(NS, GID).filter((e) => e.status === "active").length, before, "no active training changed");
+});
+
+test("approval returns the answer to the original preview message only; other creators were never blocked", async () => {
+  const flag = chatDb.flagByMessage(NS, "pv:" + S1 + ":q1");
+  const n = posts.length;
+  await flagsMod.decide(NS, flag.id, "approve", { actor: ME, via: "discord" });
+  assert.equal(posts.length, n, "nothing posted in Discord");
+  const doc = previewDoc(NS, GID);
+  assert.deepEqual(doc.events.map((e) => [e.flag, e.ref, e.status]), [[flag.id, "q1", "approved"]]);
+  await assert.rejects(flagsMod.decide(NS, flag.id, "approve", { actor: ME, via: "discord" }), /already handled/, "no duplicate approval");
+  // The wizard applies it once, to the right creator message.
+  let st = { ...ui.PREVIEW_EMPTY, session: S1, msgs: [{ id: "q1", kind: "creator", who: "daniel", text: "?" }, { id: "f", kind: "flag", replyTo: "q1", real: flag.id, status: "open" }] };
+  st = ui.applyEvents(st, doc, () => "new");
+  assert.deepEqual(st.msgs.at(-1), { ...st.msgs.at(-1), kind: "ai", replyTo: "q1", approved: true });
+  assert.equal(ui.applyEvents(st, doc, () => "x"), null, "applied once");
+  assert.equal(ui.applyEvents({ ...st, session: S2, applied: [] }, doc, () => "x"), null, "never in another session");
+});
+
+test("reset: a new session closes the old one’s open cases; late answers are refused", async () => {
+  await turn(S1, "q2", "Will commission rates change next month?");
+  const old = chatDb.flagByMessage(NS, "pv:" + S1 + ":q2");
+  await pm.startSession(NS, GID, { session: S2, draft: DRAFT(), real: true }, ME);
+  assert.equal(chatDb.flag(NS, old.id).status, "dismissed");
+  await assert.rejects(flagsMod.decide(NS, old.id, "approve", { actor: ME, via: "discord" }), /already handled|reset/);
+  await assert.rejects(draftFor(NS, old.id, "say yes", { actor: ME, via: "discord" }), /already handled|reset/);
+  assert.deepEqual(previewDoc(NS, GID).events, [], "the new session starts clean");
+  const stale = await pm.escalate(NS, GID, { session: S1, draft: DRAFT(), res: { flags: [] }, lines: [] }, ME);
+  assert.match(stale.error, /reset/);
+  assert.equal(JSON.stringify(store.get(NS, "automations/" + GID)), liveBefore, "deployed General Chat still unchanged");
 });
 
 /* ---------- run ---------- */

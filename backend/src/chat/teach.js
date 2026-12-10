@@ -35,8 +35,10 @@ const SCHEMA = {
   },
 };
 const quote = (t) => quietText(String(t || "")).split("\n").map((l) => "> " + l).join("\n");
-export const today = () => new Date().toISOString().slice(0, 10);
-const weekday = () => ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date().getUTCDay()];
+// Today in the workspace’s time zone (Settings), so "next Friday" resolves to the right date. UTC when none is set.
+const zoned = (tz, opts) => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", ...opts }).format(new Date()); } catch { return new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", ...opts }).format(new Date()); } };
+export const today = (tz) => zoned(tz, { year: "numeric", month: "2-digit", day: "2-digit" });
+export const weekday = (tz) => zoned(tz, { weekday: "long" });
 /** "2026-12-22" → the end of that day, or null. Dates more than two years out or in the past are dropped. */
 export function endOf(date) {
   if (!/^\d{4}-\d\d-\d\d$/.test(String(date || ""))) return null;
@@ -69,11 +71,11 @@ const SYSTEM = (brand) => [
 ].join("\n\n");
 
 /** One AI call: what does this moderator message want? Returns the tidied classification, or null when the AI is unavailable. */
-export async function classify(ns, text, { name, openFlags }) {
+export async function classify(ns, text, { name, openFlags, tz }) {
   if (!ai.configured()) return null;
   const out = await ai.chatDecision({
     ns, purpose: "teach", schema: SCHEMA, system: SYSTEM(store.owner(ns)?.brand || "the brand"),
-    user: [`Today is ${weekday()}, ${today()}.`, `Moderator: ${String(name).slice(0, 40)}`, "<moderator_message>", String(text).slice(0, 1500).replaceAll("</moderator_message>", ""), "</moderator_message>", `Flagged messages waiting for a reply: ${openFlags}`].join("\n"),
+    user: [`Today is ${weekday(tz)}, ${today(tz)}.`, `Moderator: ${String(name).slice(0, 40)}`, "<moderator_message>", String(text).slice(0, 1500).replaceAll("</moderator_message>", ""), "</moderator_message>", `Flagged messages waiting for a reply: ${openFlags}`].join("\n"),
   });
   const s = (v, n) => String(v || "").trim().slice(0, n);
   return {

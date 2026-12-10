@@ -35,7 +35,7 @@ import { isOverridden } from "./sop.js";
 import { withDraft } from "./draft.js";
 
 const WORKER = randomBytes(6).toString("hex"); // this backend instance, for claiming rows
-const TRIGGERS = new Set(["candidate", "addressed", "urgent", "open"]);
+const TRIGGERS = new Set(["candidate", "addressed", "urgent", "open", "review"]);
 const FOLLOW_MS = 5 * 60_000; // a member the bot answered this recently is still talking with it
 /** With human approval off, low and medium flags of these kinds still get the bot's own reply. */
 const SOFT = new Set(["needs_human", "uncertain", "brand_complaint"]);
@@ -224,6 +224,11 @@ export async function dryRun(ns, gid, lines, { force = false, draft = null, cloc
     if (kind === "talk" && heard(text, trained)) kind = "candidate";
     // A creator the bot answered earlier in the preview who keeps going is following up, as in the live chat.
     if (draft && (kind === "talk" || kind === "open") && all.slice(0, i).some((x) => x.role === "bot" && String(all.find((y) => String(y.ref) === String(x.replyTo))?.key || "") === String(l.key || ""))) kind = "candidate";
+    // Review (settings `review`; always on in the wizard preview, off for live chat until tested): what the keyword
+    // filter skipped but could still be a concern goes to the AI, in context and with the team’s training, instead of
+    // being dropped. Live chat does the same in its batched review pass (review() below); the preview has no time to
+    // wait for that pass, so these messages join this same decision call. The obvious noise filter is the same.
+    if (draft && s.review && kind === "talk" && worthReview({ reply_name: id.reply_name, content: text })) kind = "review";
     return { ...id, who: 0, signals: risk.signals.join(", ") || null, kind: risk.verdict ? "flagged" : risk.score >= 2 ? "urgent" : kind, verdict: risk.verdict };
   }).filter((r) => r.content);
   // Moderator priority (SOP "moderators" and "wait24", unless a rule or the flagging step turned them off): a
@@ -252,7 +257,7 @@ export async function dryRun(ns, gid, lines, { force = false, draft = null, cloc
     const shared = replies.find((x) => x.sent && x.shared);
     if (shared && triggers.includes(r)) return { id: r.message_id, ref: r.ref, status: "shared", reason: "Covered by one shared answer for everyone asking" };
     const held = replies.find((x) => !x.sent && x.to === r.message_id);
-    const why = held ? held.why : !TRIGGERS.has(r.kind) ? "Nothing the AI needs to answer (small talk or not a question)" : asked ? "The AI decided a reply wasn’t needed" : "Not sent to the AI";
+    const why = held ? held.why : !TRIGGERS.has(r.kind) ? "Too short or casual to need the AI (an acknowledgement or small talk)" : asked ? "The AI decided a reply wasn’t needed" : "Not sent to the AI";
     return { id: r.message_id, ref: r.ref, status: "silent", reason: why };
   });
   const empty = { replies: [], flags: ruled, topics: [], training: [] };
@@ -266,7 +271,7 @@ export async function dryRun(ns, gid, lines, { force = false, draft = null, cloc
     const why = !t ? "no message to attach it to" : held.has(t.message_id) && !r.shared ? "waits for a moderator (flagged)" : !clean.text ? clean.why : !sure(s, null, t, triggers, r) ? `not sure enough to join in (${r.confidence} of ${s.threshold})` : "";
     return { to: r.shared ? null : t?.message_id || null, shared: r.shared, text: clean.text || r.text, confidence: r.confidence, sent: !why, why };
   });
-  const flags = [...ruled, ...dec.flags.map((f) => ({ to: f.messageId, category: f.category, risk: f.risk, reason: f.reason, suggestion: f.suggestion, acknowledgement: f.ack }))];
+  const flags = [...ruled, ...dec.flags.map((f) => ({ to: f.messageId, category: f.category, risk: f.risk, reason: f.reason, suggestion: f.suggestion, acknowledgement: f.ack, action: f.action, ask: f.ask }))];
   const all = [...training.essentials, ...training.conditional, ...training.knowledge, ...training.examples];
   return {
     messages: seen, asked: true, replies, topics: dec.topics, flags,
@@ -448,7 +453,8 @@ async function review(ns, channel, now) {
   reviewedAt.set(key, now);
   const ids = new Set(mine.map((m) => m.message_id));
   const cfg = cfgOf(ns, gid), training = pick(ns, gid, mine.map((m) => m.content).join(" "));
-  const rules = [...training.essentials, ...training.conditional].map((e) => "- " + e.body).join("\n");
+  // Approved instructions and moderators’ corrections (examples) decide what deserves a reply, not just how it reads.
+  const rules = [...[...training.essentials, ...training.conditional].map((e) => "- " + e.body), ...training.examples.map((e) => `- Correction: for a creator who said ${JSON.stringify(String(e.data?.message || "").slice(0, 200))}, the team prefers ${e.data?.preferred ? JSON.stringify(String(e.data.preferred).slice(0, 200)) : "a different reply"}${e.data?.why ? ` (${String(e.data.why).slice(0, 160)})` : ""}.`)].join("\n");
   const context = chatDb.recent(ns, channel, now - CONTEXT_MS, 25);
   const out = await ai.chatDecision({
     ns, purpose: "review", schema: REVIEW_SCHEMA,

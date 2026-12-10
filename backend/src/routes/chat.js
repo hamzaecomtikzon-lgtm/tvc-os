@@ -9,6 +9,8 @@
  *   POST /api/chat/training/<id>      { action: "approve" | "update" | "disable" | "reject" | "restore" | "revert" | "remove", confirm?, ...fields }
  *   POST /api/chat/test               { messages: [{ author, text }], force?, draft?, clock? } → what the AI would do. Nothing is posted.
  *                                     With `draft` (the automation wizard preview, owners and admins) the unsaved wizard settings are used.
+ *   POST /api/chat/test-session       { session, draft, real } → starts a preview session; `real` connects the real Moderator Chat
+ *                                     (Preview Test alerts). A new session closes the old one’s open Preview Test flags.
  *   POST /api/chat/test-draft         { draft, creator, message, context, suggestion, instruction } → a sandbox reply draft. Nothing is stored.
  *   GET  /api/chat/sop                the predefined SOP (version, mandatory and customizable instructions)
  *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides or repeats, and
@@ -26,6 +28,8 @@ import * as training from "../chat/training.js";
 import { dryRun } from "../chat/engine.js";
 import { withDraft } from "../chat/draft.js";
 import { previewDraft } from "../chat/assist.js";
+import { escalate, startSession } from "../chat/previewMod.js";
+import { cfgOf } from "../jobs/shared.js";
 import { learn } from "../chat/learn.js";
 import { chatDb } from "../chat/db.js";
 import { chatSettings } from "../chat/settings.js";
@@ -119,19 +123,28 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
     if (draft && !lines.some((l) => l.new === true && (l.role || "creator") === "creator")) throw fail(400, "Send a creator message first.", "empty", "messages");
     if (draft) previewLimit(ns);
     try {
-      return send(res, 200, await dryRun(ns, gid, lines, { force: body.force === true, ...(draft ? { draft: body.draft, clock: body.clock } : {}) }));
+      const out = await dryRun(ns, gid, lines, { force: body.force === true, ...(draft ? { draft: body.draft, clock: body.clock } : {}) });
+      // Connected to the real Moderator Chat: the AI’s hand-offs become Preview Test alerts there (never General Chat).
+      if (draft && body.realMod === true && out.flags?.length) out.moderator = await escalate(ns, gid, { session: String(body.session || ""), draft: body.draft, res: out, lines }, me);
+      return send(res, 200, out);
     } catch (e) {
       if (e.status) throw fail(e.status, e.message);
       console.error("[chat test]", e.message);
       throw fail(502, "The AI couldn’t be reached just now. Try again.", "ai_failed");
     }
   }
+  if (p === "/api/chat/test-session" && m === "POST") {
+    if (!MANAGE.includes(user.role)) refuse("preview an automation draft");
+    if (!gid) throw fail(409, "Connect your Discord server first.", "no_server");
+    const body = await readJson(req);
+    return send(res, 200, await startSession(ns, gid, { session: body.session, draft: body.draft, real: body.real === true }, me));
+  }
   if (p === "/api/chat/test-draft" && m === "POST") {
     if (!MANAGE.includes(user.role)) refuse("preview an automation draft");
     if (!gid) throw fail(409, "Connect your Discord server first.", "no_server");
     const body = await readJson(req);
     let s;
-    try { s = withDraft(chatSettings(ns, gid), body.draft, store.get(ns, "discord/" + gid)); } catch (e) { throw fail(e.status || 400, e.message); }
+    try { s = { ...withDraft(chatSettings(ns, gid), body.draft, store.get(ns, "discord/" + gid)), timezone: cfgOf(ns, gid).timezone }; } catch (e) { throw fail(e.status || 400, e.message); }
     previewLimit(ns);
     return send(res, 200, await previewDraft(ns, s, body));
   }
@@ -140,7 +153,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
 
 export async function chatRoute(ctx) {
   const { req, res, p, m, user, ns, me } = ctx;
-  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/test-draft" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
+  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/test-draft" || p === "/api/chat/test-session" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
   if (p === "/api/chat/flags" && m === "GET") {
     const gid = store.get(ns, "workspace/main")?.guildId;
     return send(res, 200, gid ? listFlags(ns, gid) : { open: [], history: [] });

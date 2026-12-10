@@ -20,7 +20,7 @@ export const SCHEMA = obj({
   replies: { type: "array", items: obj({ reply_to: str, shared: { type: "boolean" }, confidence: { type: "integer" }, text: str }) },
   topics: { type: "array", items: obj({ message_id: str, topic: str, answered: { type: "boolean" }, missing: str }) },
   used: { type: "array", items: { type: "integer" } },
-  flags: { type: "array", items: obj({ message_id: str, category: { type: "string", enum: Object.keys(CATEGORIES) }, risk: { type: "string", enum: RISKS }, reason: str, translation: str, suggested_response: str, recommended_action: str, acknowledgement: str }) },
+  flags: { type: "array", items: obj({ message_id: str, category: { type: "string", enum: Object.keys(CATEGORIES) }, risk: { type: "string", enum: RISKS }, reason: str, translation: str, suggested_response: str, recommended_action: str, acknowledgement: str, ask_moderators: str }) },
 });
 /** Text a person still has to fill in: "[products]", "[insert details]", "{amount}", "<link here>", "TBD". */
 const PLACEHOLDER = /\[(?!\s*[xX ]?\s*\])[^\]\n]{2,40}\](?!\()|\{\{?[^{}\n]{2,40}\}?\}|<(insert|your|link|name|date|time|amount|product)[^>\n]{0,30}>|\b(TBD|TBC|lorem ipsum)\b|\binsert [a-z ]{2,20} here\b/i;
@@ -88,6 +88,7 @@ export function systemPrompt({ brand, server, botName, tone, s, channels, essent
         : "Only use the needs_human and uncertain categories; other moderation is switched off for this server.",
       "risk: low (worth a look), medium (should be handled today), high (handle soon: members could be harmed or misled), critical (act now: active scam, threats, doxxing, self-harm).",
       "reason: one plain sentence for the moderators, in English. translation: an English translation of the flagged message when it isn't in English, otherwise \"\". recommended_action: what a moderator should do (one sentence). suggested_response: the message you would post to the member if a moderator approves it, in your normal voice and at your normal length (\"\" if nothing should be said publicly, as with spam or scams). Write it in the member's language, and only with facts you have: never use placeholders like [products] or [amount]. If the answer needs information you don't have, leave suggested_response \"\" and say in recommended_action what the moderator needs to add.",
+      "ask_moderators: for needs_human and uncertain, a short natural message to the moderators, the way a teammate would ask in chat: who is asking what, what you don’t know, and what you need them to confirm or tell you so you can answer (one or two sentences, in English, no headings). \"\" for spam, scams and other moderation.",
       noAck ? "acknowledgement: always \"\". This brand flags questions silently: no public acknowledgement and no reaction." : "acknowledgement: for a genuine request for help that you are handing to the team (needs_human or uncertain), one short natural line in the member's language saying you don't have that confirmed and have flagged it for the team, for example \"I don't have today's coaching schedule confirmed yet. I've flagged this for the team.\" No promises about when. Always \"\" for spam, scams, harassment, fraud, promotion and suspicious links: those members are never told.",
       "Don't also put a reply to a flagged message in `replies`, unless the flag is only low risk and a friendly holding reply is clearly fine. A flag on one creator's message never stops you from answering the others. Friendly banter, swearing among friends and ordinary links to TikTok videos are not flags.",
     ].join("\n"),
@@ -156,6 +157,7 @@ export function tidyDecision(out, triggerIds, knownIds) {
     ack: clip(String(f?.acknowledgement || "").trim(), 300),
     suggestion: clip(String(f?.suggested_response || "").trim(), 1500),
     action: clip(String(f?.recommended_action || "").trim(), 300),
+    ask: clip(String(f?.ask_moderators || "").trim(), 500),
   })).filter((f) => knownIds.has(f.messageId));
   return { replies, flags, topics, used };
 }

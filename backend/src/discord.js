@@ -127,6 +127,29 @@ const client = {
     return (await call("GET", "/users/@me/guilds")).map((g) => ({ id: g.id, name: g.name }));
   },
 
+  /**
+   * Is this channel really private to moderators? Read fresh from Discord: every role that can see it (through
+   * @everyone, the role itself and the channel’s overwrites) must have moderator powers, and every member given
+   * access individually must be the bot, the owner or a moderator. `{ private, reasons }`; anything that can’t be
+   * checked counts against it.
+   */
+  async channelPrivacy(guildId, channelId) {
+    const [g, c, bot] = await Promise.all([call("GET", "/guilds/" + guildId), call("GET", "/channels/" + channelId), call("GET", "/users/@me")]);
+    if (c.guild_id !== guildId) return { private: false, reasons: ["That channel belongs to another server."] };
+    const isMod = (perm) => Boolean(perm & MOD_PERMS);
+    const reasons = [];
+    for (const r of g.roles.filter((x) => !x.managed && roleCanView(g, x, c) && !isMod(BigInt(x.permissions)))) reasons.push(r.id === g.id ? "@everyone can see it" : `the ${r.name || "unnamed"} role can see it`);
+    const members = (c.permission_overwrites || []).filter((o) => o.type === 1 && BigInt(o.allow || 0) & PERM.VIEW && o.id !== bot.id && o.id !== g.owner_id).slice(0, 25);
+    const roles = new Map(g.roles.map((r) => [r.id, BigInt(r.permissions)]));
+    for (const o of members) {
+      const m = await call("GET", `/guilds/${guildId}/members/${o.id}`).catch(() => null);
+      if (!m) { reasons.push("a member with individual access couldn’t be checked"); continue; }
+      const p = (m.roles || []).reduce((acc, id) => acc | (roles.get(id) || 0n), roles.get(g.id) || 0n);
+      if (!m.user?.bot && !isMod(p)) reasons.push(`${m.nick || m.user?.global_name || m.user?.username || "a member"} has individual access`);
+    }
+    return { private: reasons.length === 0, reasons };
+  },
+
   /** One server as the app stores it: text channels in sidebar order, with what the bot can do in each. */
   async guild(id) {
     const bot = await self();

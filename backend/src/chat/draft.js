@@ -52,5 +52,5 @@ export function withDraft(s, draft, g) {
   const clean = normalize({ personality, customRules: [...own, ...flaggingRules(flagging)] });
   const customRules = rulesOf({ customRules: clean.customRules }); // drops mandatory ids and repeats
   const skipTraining = [...new Set((Array.isArray(draft.trainingOverrides) ? draft.trainingOverrides : []).slice(0, 50).map((x) => String(x).replace(/^t/, "")).filter((x) => /^\d{1,12}$/.test(x)))];
-  return { ...s, personality: clean.personality, customRules, sopOverrides: [], channel, flagChannel: modChannel, flagging, skipTraining };
+  return { ...s, review: true, personality: clean.personality, customRules, sopOverrides: [], channel, flagChannel: modChannel, flagging, skipTraining };
 }

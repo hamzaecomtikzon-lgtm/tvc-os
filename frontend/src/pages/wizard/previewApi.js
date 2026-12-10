@@ -10,7 +10,9 @@
  * `t` is the simulated clock in minutes (the 24-hour moderator wait).
  */
 
-export const PREVIEW_EMPTY = { active: "", msgs: [], scenarios: {}, clock: 0, testedConfig: null, aiCalls: 0 };
+export const PREVIEW_EMPTY = { active: "", msgs: [], scenarios: {}, clock: 0, testedConfig: null, aiCalls: 0, session: "", real: false, applied: [] };
+/** A preview session id (the server ties Preview Test cases in the real Moderator Chat to it). */
+export const newSession = () => (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12)).toLowerCase();
 const ROLE = { creator: "creator", ai: "bot", mod: "moderator" };
 
 /** The request lines: every public message in order; the ids in `fresh` are the ones to decide on. */
@@ -49,6 +51,34 @@ export function itemsFrom(res, { mid, t, now = Date.now(), spanish = false, ackT
   }
   return { items: out, decisions };
 }
+
+/**
+ * Moderator answers from the real Moderator Chat (the server’s chatpreview/<guild> document) applied to this
+ * preview: only events of this session, and only for flags this preview raised. Returns the new state, or null
+ * when nothing changed. Each event is applied once.
+ */
+export function applyEvents(st, doc, mid) {
+  if (!doc || !st.session || doc.session !== st.session) return null;
+  const done = new Set(st.applied || []);
+  let msgs = st.msgs, changed = false;
+  for (const e of doc.events || []) {
+    const key = e.flag + ":" + e.status;
+    const flag = msgs.find((m) => m.kind === "flag" && m.real === e.flag);
+    if (done.has(key) || !flag) continue;
+    done.add(key);
+    changed = true;
+    const answered = e.status === "approved" || e.status === "edited";
+    msgs = msgs.map((m) => (m === flag ? { ...m, status: answered ? "answered" : e.status, by: e.by } : m));
+    if (answered && e.text) msgs = [...msgs, { id: mid(), kind: "ai", text: e.text, replyTo: flag.replyTo, at: Date.parse(e.at) || Date.now(), t: st.clock, approved: true }];
+  }
+  return changed ? { ...st, msgs, applied: [...done] } : null;
+}
+
+/** "<#123>" channel mentions as readable parts: strings, or { channel: name | null } (null: not in this server). */
+export const channelParts = (text, channels = []) => String(text || "").split(/(<#\d{5,25}>)/).filter(Boolean).map((p) => {
+  const m = /^<#(\d{5,25})>$/.exec(p);
+  return m ? { channel: channels.find((c) => c.id === m[1])?.name || null } : p;
+});
 
 export const STATUS = {
   replied: ["Replied", "check"], shared: ["Shared reply", "users"], silent: ["Stayed silent", "eyeOff"],

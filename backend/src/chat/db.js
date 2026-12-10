@@ -68,6 +68,8 @@ sql.exec(`
 `);
 // Added after the first release: the topic a flagged message was about (for learning from corrections).
 try { sql.exec("ALTER TABLE chat_flags ADD COLUMN topic TEXT"); } catch { /* already there */ }
+// Added for natural moderator requests: the AI’s own question to the moderators ("Daniel is asking … can you confirm …").
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN ask TEXT"); } catch { /* already there */ }
 
 const OPEN = "('waiting', 'thinking', 'typing', 'sending')";
 const q = {
@@ -118,9 +120,11 @@ const q = {
   flagDone: sql.prepare("UPDATE chat_flags SET status = ?, decided_via = ?, response_text = ?, response_message_id = ? WHERE ns = ? AND id = ? AND status = 'deciding'"),
   flagAutoSent: sql.prepare("UPDATE chat_flags SET response_text = ?, response_message_id = ? WHERE ns = ? AND id = ?"),
   flagsStale: sql.prepare("UPDATE chat_flags SET status = 'open', decided_by = NULL, decided_at = NULL WHERE status = 'deciding' AND decided_at < ?"),
-  flagsOpen: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding') ORDER BY CASE risk WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC LIMIT 200"),
-  flagsClosed: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status NOT IN ('open', 'deciding') ORDER BY decided_at DESC LIMIT 100"),
-  flagsCount: sql.prepare("SELECT COUNT(*) AS n FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding')"),
+  flagsOpen: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding') AND source IS NOT 'preview' ORDER BY CASE risk WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC LIMIT 200"),
+  flagsClosed: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status NOT IN ('open', 'deciding') AND source IS NOT 'preview' ORDER BY decided_at DESC LIMIT 100"),
+  flagsCount: sql.prepare("SELECT COUNT(*) AS n FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding') AND source IS NOT 'preview'"),
+  flagAsk: sql.prepare("UPDATE chat_flags SET ask = ? WHERE ns = ? AND id = ?"),
+  previewFlags: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND source = 'preview' AND message_id LIKE ? AND status IN ('open', 'deciding')"),
   pruneFlags: sql.prepare("DELETE FROM chat_flags WHERE status NOT IN ('open', 'deciding') AND created_at < ?"),
   usage: sql.prepare(`INSERT INTO chat_usage (ns, day, purpose, calls, input, output, cache_read, cache_write) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
     ON CONFLICT (ns, day, purpose) DO UPDATE SET calls = calls + 1, input = input + excluded.input, output = output + excluded.output, cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write`),
@@ -246,6 +250,9 @@ export const chatDb = {
   flagAutoSent: (ns, id, text, messageId) => q.flagAutoSent.run(text, messageId || null, ns, id),
   flags: (ns, guild, closed) => (closed ? q.flagsClosed : q.flagsOpen).all(ns, guild),
   openFlags: (ns, guild) => q.flagsCount.get(ns, guild).n,
+  flagAsk: (ns, id, text) => q.flagAsk.run(text || null, ns, id),
+  /** Open Preview Test flags of one wizard preview session (their message ids are "pv:<session>:<message>"). */
+  previewFlags: (ns, session) => q.previewFlags.all(ns, "pv:" + session + ":%"),
 
   /** Drop what is no longer needed: old context, finished replies, long-decided flags. */
   prune(now = Date.now()) {

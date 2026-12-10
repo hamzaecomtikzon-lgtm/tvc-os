@@ -6,6 +6,7 @@
  * in Discord (interactions.js) or in the dashboard (routes/chat.js); both end up in decide() below, which
  * lets exactly one decision through per flag.
  */
+import { isPreviewFlag, previewEvent, previewKey, previewLive } from "./previewDoc.js";
 import { createHash } from "node:crypto";
 import { store } from "../store.js";
 import { discord } from "../discord.js";
@@ -45,6 +46,7 @@ export function flagView(f) {
 /** The alert as posted in the Moderator Chat. */
 function alertText(f) {
   const ctx = JSON.parse(f.context || "[]");
+  if (isPreviewFlag(f)) return previewAlertText(f, ctx);
   const lines = [
     `🚩 **Flagged message in <#${f.channel_id}>** · ${RISK_LABEL[f.risk]} risk · ${CATEGORIES[f.category] || f.category}`,
     `**Member:** ${quietText(f.display_name)} (@${f.username} · ID \`${f.user_id}\`)`,
@@ -52,12 +54,46 @@ function alertText(f) {
     `**Link:** ${urlOf(f)}`,
     `**Why it was flagged:** ${quietText(f.reason)}`,
     ctx.length ? `**Before it:**\n${ctx.map((c) => quote(`${c.from}: ${c.text}`, 160)).join("\n")}` : "",
+    f.ask ? `**The AI asks:** ${quietText(f.ask)}` : "",
     f.action_hint ? `**Recommended action:** ${quietText(f.action_hint)}` : "",
     f.suggestion ? `**${f.auto_sent ? "The bot replied" : "Suggested reply"}:**\n${quote(f.suggestion, 900)}` : "",
   ];
   if (f.status === "open" || f.status === "deciding") lines.push(f.auto_sent ? "_Sent without approval because human approval is off for low-risk flags._" : "_Nothing was deleted and nobody was warned: what happens next is your call. To have me write the reply, use Discord’s Reply on this alert and tell me what to say (for example “tell her to request another sample”): I draft it, you approve it._");
   else lines.push(`**${DONE[f.status] || f.status}** by ${quietText(f.decided_by || "a moderator")}${f.decided_via === "dashboard" ? " (in the dashboard)" : ""}${f.response_text && f.status !== "approved" ? `\n${quote(f.response_text, 900)}` : ""}`);
   return lines.filter(Boolean).join("\n").slice(0, 1990);
+}
+
+/** A Preview Test alert: a simulated creator from the automation wizard. Nothing is ever posted in General Chat. */
+function previewAlertText(f, ctx) {
+  const k = previewKey(f) || {};
+  const lines = [
+    `🧪 **Preview Test** · case #${f.id} · ${RISK_LABEL[f.risk]} risk · ${CATEGORIES[f.category] || f.category}`,
+    "_A simulated creator in the automation preview asked this. It is not a real member, and nothing is posted in Discord._",
+    f.ask ? quietText(f.ask) : "",
+    `**Creator (simulated):** ${quietText(f.display_name)}`,
+    `**Message:**\n${quote(f.content, 700)}`,
+    `**Why it needs a moderator:** ${quietText(f.reason)}`,
+    ctx.length ? `**Before it:**\n${ctx.map((c) => quote(`${c.from}: ${c.text}`, 160)).join("\n")}` : "",
+    f.action_hint ? `**What the AI needs:** ${quietText(f.action_hint)}` : "",
+    f.suggestion ? `**Suggested reply:**\n${quote(f.suggestion, 900)}` : "",
+    `**Preview session:** \`${String(k.session || "").slice(0, 8)}\` · message \`${quietText(k.ref || "")}\``,
+  ];
+  if (f.status === "open" || f.status === "deciding") lines.push("_Reply to this alert in your own words and I’ll draft the answer for the creator; you approve it, and it appears in the preview only._");
+  else lines.push(`**${DONE[f.status] || f.status}** by ${quietText(f.decided_by || "a moderator")}${f.response_text && f.status !== "approved" ? `\n${quote(f.response_text, 900)}` : ""}`);
+  return lines.filter(Boolean).join("\n").slice(0, 1990);
+}
+
+/** Post a flag’s alert in `channel` (the Moderator Chat). Returns { ok, error }. */
+export async function postAlert(ns, id, channel) {
+  const row = chatDb.flag(ns, id);
+  try {
+    const sent = await discord.send(channel, alertText(row), { mentions: "none", components: buttons(row) });
+    if (!sent?.id) return { ok: false, error: "Discord didn’t confirm the message." };
+    chatDb.flagPosted(ns, id, channel, sent.id);
+    return { ok: true, messageId: sent.id };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 }
 
 function buttons(f) {
@@ -97,14 +133,15 @@ export async function raiseFlag(ns, g, s, m, f) {
       dedupe: FLOODS.has(f.category) ? createHash("sha1").update(m.author_id + "|" + m.content.trim().toLowerCase()).digest("hex") : null,
     });
     if (!row) return null;
+    if (f.ask) chatDb.flagAsk(ns, row.id, f.ask);
     audit.log(ns, audit.BOT, {
       category: "moderation", action: "flag.raise", target: "flag:" + row.id, label: `${row.display_name} · ${CATEGORIES[row.category]}`,
       summary: `Flagged a message from ${row.display_name} in #${row.channel_name || "general chat"} for the moderators: ${row.reason}`,
       details: { risk: row.risk, category: row.category, userId: row.user_id, messageUrl: urlOf(row), source: row.source },
     });
     if (s.flagChannel) {
-      const sent = await discord.send(s.flagChannel, alertText(row), { mentions: "none", components: buttons(row) }).catch((e) => (console.error("[chat flags]", e.message), null));
-      if (sent?.id) chatDb.flagPosted(ns, row.id, s.flagChannel, sent.id);
+      const posted = await postAlert(ns, row.id, s.flagChannel);
+      if (!posted.ok) console.error("[chat flags]", posted.error);
     }
     signal(ns, g.guildId);
     return chatDb.flag(ns, row.id);
@@ -131,6 +168,9 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
   if (!Object.hasOwn(STATUS, action)) throw fail(400, "Unknown action.");
   const taken = () => fail(409, `This flag was already handled${f.decided_by ? " by " + f.decided_by : ""}.`, "already_decided");
   if (f.status !== "open") throw taken();
+  // A Preview Test flag answers a simulated creator: only while its preview session is still open, and never in Discord.
+  const preview = isPreviewFlag(f);
+  if (preview && !previewLive(ns, f)) throw fail(409, "This preview test was reset or closed, so nothing can be sent for it.", "preview_closed");
   let body = "";
   if (action === "approve") {
     if (f.auto_sent) throw fail(409, "The bot already replied to this one.", "already_sent");
@@ -146,7 +186,7 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
   if (body && hasPlaceholder(body)) throw fail(400, action === "approve" ? "The suggested response has a placeholder that needs filling in. Use “Edit & send” to complete it." : "The response still has a placeholder (like [amount]). Fill it in before sending.", "placeholder", "text");
   if (!chatDb.flagClaim(ns, f.id, actor.name)) throw taken();
   let sent = null;
-  if (body) {
+  if (body && !preview) {
     try {
       sent = await discord.send(f.channel_id, body, { replyTo: f.message_id, mustExist: true, mentions: "none", nonce: "kf" + f.id });
     } catch (e) {
@@ -160,6 +200,7 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
   }
   const status = STATUS[action];
   chatDb.flagDone(ns, f.id, status, via, body, sent?.id);
+  if (preview) previewEvent(ns, f, { status, text: body, by: actor.name });
   const did = { approved: "Approved the suggested reply to", edited: "Edited and sent a reply to", rejected: "Rejected the suggested reply to", dismissed: "Dismissed the flag on" }[status];
   audit.log(ns, actor, {
     category: "moderation", action: "flag." + status, target: "flag:" + f.id, label: `${f.display_name} · ${CATEGORIES[f.category] || f.category}`,
@@ -168,7 +209,7 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
     ...(via === "dashboard" ? {} : { platform: "Discord" }),
   });
   // The AI's draft was rewritten or thrown out: counted on the topic, so repeated corrections surface as a suggestion.
-  if (f.topic && f.suggestion && (status === "rejected" || (status === "edited" && body !== f.suggestion))) chatDb.topicCorrected(ns, f.guild_id, f.topic);
+  if (!preview && f.topic && f.suggestion && (status === "rejected" || (status === "edited" && body !== f.suggestion))) chatDb.topicCorrected(ns, f.guild_id, f.topic);
   await refreshAlert(ns, f.id);
   signal(ns, f.guild_id);
   return flagView(chatDb.flag(ns, f.id));

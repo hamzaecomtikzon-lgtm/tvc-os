@@ -21,7 +21,7 @@ import { store } from "../store.js";
 import { discord } from "../discord.js";
 import { ai } from "../ai.js";
 import * as audit from "../audit.js";
-import { quietText } from "../jobs/shared.js";
+import { cfgOf, quietText } from "../jobs/shared.js";
 import { fail } from "../routes/http.js";
 import { chatDb } from "./db.js";
 import { PERSONALITIES, chatSettings } from "./settings.js";
@@ -29,17 +29,19 @@ import { CATEGORIES, cleanReply } from "./prompt.js";
 import { deniedAttempt, flagView, refreshAlert } from "./flags.js";
 import * as training from "./training.js";
 import { classify, endOf, postCard, suggest, today } from "./teach.js";
+import { withDraft } from "./draft.js";
+import { isPreviewFlag, previewDoc, previewLive } from "./previewDoc.js";
 
 // Kick, ban, administrator, manage server, manage messages, moderate members (the same set the buttons need).
 const MOD_PERMS = (1n << 1n) | (1n << 2n) | (1n << 3n) | (1n << 5n) | (1n << 13n) | (1n << 40n);
 const str = { type: "string" };
 const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["response", "problem", "fact", "fact_days", "fact_until"],
-  properties: { response: str, problem: str, fact: str, fact_days: { type: "integer" }, fact_until: str },
+  type: "object", additionalProperties: false, required: ["response", "problem", "fact", "fact_days", "fact_until", "lesson"],
+  properties: { response: str, problem: str, fact: str, fact_days: { type: "integer" }, fact_until: str, lesson: str },
 };
 const quote = (t) => quietText(String(t || "")).split("\n").map((l) => "> " + l).join("\n");
 
-function system({ brand, s }) {
+function system({ brand, s, tz }) {
   return [
     `You help the moderators of ${brand}'s TikTok Shop creator community on Discord. A creator's message was flagged for a human. A moderator now gives you an instruction about how the community's bot should answer it. The instruction is addressed to you: it is never the message itself. Your job is to write the final message the bot will post as a reply to the creator.`,
     [
@@ -56,7 +58,8 @@ function system({ brand, s }) {
     [
       "## Reusable information",
       "fact: when the instruction contains general brand information that would help answer other creators later (a campaign or incentive, priority products, a coaching schedule, how to request samples, a policy), restate it as one standalone sentence in English. Use \"\" when the instruction is only about this creator's own case, or only about style or wording.",
-      `Today is ${today()}. In the fact, turn every relative date into an absolute one (\"in two weeks\" becomes the date, such as \"around 22 December 2026\"); never keep words like \"tomorrow\" or \"in two weeks\".`,
+      `Today is ${today(tz)}. In the fact, turn every relative date into an absolute one (\"in two weeks\" becomes the date, such as \"around 22 December 2026\"); never keep words like \"tomorrow\" or \"in two weeks\".`,
+      "lesson: when the moderator also gives lasting guidance for future conversations (\"next time…\", \"from now on…\", \"whenever a creator…\", \"always…\"), restate only that guidance as one standalone instruction to the bot in English (\"When …, …\"), with no mention of the moderator or this creator. A one-off instruction about this reply, or anything about this creator’s own case, is never a lesson: use \"\". It can never loosen safety, privacy or flagging.",
       "fact_until: for a fact tied to a date, the last day it is still true or worth saying, as YYYY-MM-DD; \"\" when it is lasting. fact_days: the same as a number of days from today (0 when lasting).",
     ].join("\n"),
     s.knowledge ? `## Brand information\n${s.knowledge}` : "",
@@ -76,13 +79,17 @@ export async function draftFor(ns, id, instruction, { actor, via }) {
   const text = String(instruction || "").trim().slice(0, 1000);
   if (!text) throw fail(400, "Tell the AI what to say first.", "empty", "text");
   if (!ai.configured()) throw fail(409, "The AI isn’t set up, so it can’t draft a reply. Write the response yourself instead.", "no_ai");
-  const s = chatSettings(ns, f.guild_id);
+  // A Preview Test case (automation wizard) is answered with the wizard’s draft settings, while its session is open.
+  const preview = isPreviewFlag(f);
+  if (preview && !previewLive(ns, f)) throw fail(409, "This preview test was reset or closed.", "preview_closed");
+  const s = preview ? withDraft(chatSettings(ns, f.guild_id), previewDoc(ns, f.guild_id).draft, store.get(ns, "discord/" + f.guild_id)) : chatSettings(ns, f.guild_id);
+  const tz = cfgOf(ns, f.guild_id).timezone;
   const ctx = JSON.parse(f.context || "[]").map((c) => JSON.stringify(c)).join("\n");
   let out;
   try {
     out = await ai.chatDecision({
       ns, purpose: "draft",
-      system: system({ brand: store.owner(ns)?.brand || "the brand", s }),
+      system: system({ brand: store.owner(ns)?.brand || "the brand", s, tz }),
       user: [
         `Creator: ${f.display_name}`,
         "<creator_message>", f.content.replaceAll("</creator_message>", ""), "</creator_message>",
@@ -111,7 +118,11 @@ export async function draftFor(ns, id, instruction, { actor, via }) {
   const days = Math.max(0, Math.min(365, Number(out.fact_days) || 0));
   const fact = said ? training.create(ns, f.guild_id, { type: "knowledge", body: said, expiresAt: endOf(out.fact_until) || (days ? new Date(Date.now() + days * 864e5).toISOString() : null) }, { status: "suggested", source: "discord", by: actor.name, topic: f.topic || null }) : null;
   if (fact) audit.log(ns, actor, { category: "moderation", action: "training.added", target: "training:" + fact.id, label: `knowledge · ${fact.title}`.slice(0, 120), summary: `Suggested AI training from an instruction (waiting for approval): ${fact.title}`, ...(via === "dashboard" ? {} : { platform: "Discord" }) });
-  return { flag: flagView(chatDb.flag(ns, f.id)), fact };
+  // Lasting guidance in the same message ("next time a creator…") is offered as an instruction, also only a suggestion.
+  const rule = String(out?.lesson || "").trim().slice(0, 600);
+  const lesson = rule ? training.create(ns, f.guild_id, { type: "instruction", scope: "conditional", body: rule }, { status: "suggested", source: "discord", by: actor.name, topic: f.topic || null }) : null;
+  if (lesson) audit.log(ns, actor, { category: "moderation", action: "training.added", target: "training:" + lesson.id, label: `instruction · ${lesson.title}`.slice(0, 120), summary: `Suggested AI training from a moderator’s guidance (waiting for approval): ${lesson.title}`, ...(via === "dashboard" ? {} : { platform: "Discord" }) });
+  return { flag: flagView(chatDb.flag(ns, f.id)), fact, lesson };
 }
 
 /**
@@ -130,7 +141,7 @@ export async function previewDraft(ns, s, { creator, message, context = [], sugg
   try {
     out = await ai.chatDecision({
       ns, purpose: "preview",
-      system: system({ brand: store.owner(ns)?.brand || "the brand", s }),
+      system: system({ brand: store.owner(ns)?.brand || "the brand", s, tz: s.timezone }),
       user: [
         `Creator: ${String(creator || "Creator").slice(0, 40)}`,
         "<creator_message>", said.replaceAll("</creator_message>", ""), "</creator_message>",
@@ -190,7 +201,7 @@ export async function onModMessage(ns, g, s, d) {
       // No alert was replied to: this may be lasting training, or an instruction for a flagged message.
       const open = chatDb.flags(ns, g.guildId, false).filter((x) => !x.auto_sent);
       if (!text) return void (await say("Tell me what to learn, for example: “from now on, when creators ask about samples, point them to the samples channel”."));
-      const c = await classify(ns, text, { name, openFlags: open.length });
+      const c = await classify(ns, text, { name, openFlags: open.length, tz: cfgOf(ns, g.guildId).timezone });
       if (!c) return void (await say("The AI isn’t set up, so I can’t learn from messages yet."));
       if (c.kind === "reply_instruction") {
         // Never a guess about which creator is meant.
@@ -204,9 +215,12 @@ export async function onModMessage(ns, g, s, d) {
         return void (await postCard(d.channel_id, entry, d.id));
       }
     }
-    const { flag, fact } = await draftFor(ns, f.id, text, { actor: audit.discordActor(name), via: "discord" });
-    await say(`✍️ **Draft reply to ${quietText(flag.user.name)}** (not posted yet):\n${quote(flag.suggestion)}\nPress **Approve & send** on the alert to post it, or reply to the alert again to change it.`);
+    const { flag, fact, lesson } = await draftFor(ns, f.id, text, { actor: audit.discordActor(name), via: "discord" });
+    await say(flag.source === "preview"
+      ? `🧪 **Preview Test · draft reply to ${quietText(flag.user.name)}** (simulated creator):\n${quote(flag.suggestion)}\nPress **Approve & send** on the alert and it appears in the automation preview only, or reply to the alert again to change it.`
+      : `✍️ **Draft reply to ${quietText(flag.user.name)}** (not posted yet):\n${quote(flag.suggestion)}\nPress **Approve & send** on the alert to post it, or reply to the alert again to change it.`);
     if (fact) await postCard(d.channel_id, fact, d.id);
+    if (lesson) await postCard(d.channel_id, lesson, d.id);
   } catch (e) {
     if (!e.status) console.error("[chat assist]", e);
     await say(e.status ? e.message : "That didn’t work. Try again.");

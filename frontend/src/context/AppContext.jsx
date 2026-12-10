@@ -101,6 +101,7 @@ export function AppProvider({ children }) {
       customs: db.list("custom", (c) => c.guild === gid).sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "")),
       members: db.get("members/" + gid),
       flagSignal: db.get("chatmod/" + gid), // { open, at }: changes whenever the chat manager flags a message or a moderator decides
+      previewSignal: db.get("chatpreview/" + gid), // the automation preview session: moderator answers to Preview Test cases
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v]);

@@ -4,7 +4,9 @@
  * Every creator message goes to the existing chat manager through the AI Training test endpoint
  * (POST /api/chat/test) with the wizard draft: persona, effective SOP and rules, flagging and channels. The server
  * validates the draft and never stores, posts or flags anything. Moderator guidance on a sandbox flag uses
- * POST /api/chat/test-draft. The conversation lives in the wizard draft (view.wz.preview) so it survives
+ * POST /api/chat/test-draft. With "Connect to real Moderator Chat" on, hand-offs become Preview Test alerts in the
+ * draft’s Moderator Chat (POST /api/chat/test-session starts the session); moderators answer in Discord and the
+ * approved answer arrives through the live store (previewSignal). Nothing reaches General Chat. The conversation lives in the wizard draft (view.wz.preview) so it survives
  * Back / Continue; Reset clears it but keeps the persona, rules and flagging.
  */
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +17,7 @@ import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS } from "./personaConfig.js";
 import { ackText, draftAiConfig, flagsOf } from "./sopRules.js";
 import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR, RISKY_EXAMPLE, SAME_QUESTION, SPANISH_QUESTIONS } from "./previewSim.js";
-import { PREVIEW_EMPTY, STATUS, configKey, itemsFrom, linesFor } from "./previewApi.js";
+import { PREVIEW_EMPTY, STATUS, applyEvents, channelParts, configKey, itemsFrom, linesFor, newSession } from "./previewApi.js";
 
 const SCENARIOS = [
   ["multi", "users", "Multiple creators", "A second creator asks the same thing in the same moment."],
@@ -28,15 +30,20 @@ let seq = 0;
 const mid = () => "m" + Date.now().toString(36) + (++seq);
 const nameOf = (key) => FAKE_CREATORS.find((c) => c.key === key)?.name || "Creator";
 
+/** Message text with "<#id>" shown as a readable #channel (from the server’s channel list; unknown ids aren’t linked). */
+function Text({ text, channels }) {
+  return channelParts(text, channels).map((p, i) => (typeof p === "string" ? p : p.channel ? <span key={i} className="wz-dc-mention">#{p.channel}</span> : <span key={i} className="wz-dc-mention off" title="This channel isn’t in your server">#unknown-channel</span>));
+}
+
 function Avatar({ who }) {
   return <span className="wz-dc-av" style={{ background: who.color }}>{who.name[0]}</span>;
 }
 
 export default function PreviewStep({ type, channelName }) {
-  const { view, setView, isAdmin, botName, channels } = useApp();
+  const { view, setView, isAdmin, botName, channels, previewSignal } = useApp();
   const wz = view.wz || {};
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
-  const [state, setState] = useState(() => ({ ...PREVIEW_EMPTY, ...wz.preview, msgs: (wz.preview?.msgs || []).map((m) => (m.decision?.status === "pending" ? { ...m, decision: { status: "error", reason: "The page was left before the AI answered." } } : m)) }));
+  const [state, setState] = useState(() => ({ ...PREVIEW_EMPTY, ...wz.preview, session: wz.preview?.session || newSession(), msgs: (wz.preview?.msgs || []).map((m) => (m.decision?.status === "pending" ? { ...m, decision: { status: "error", reason: "The page was left before the AI answered." } } : m)) }));
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null); // { message, fresh: [ids] }
@@ -44,6 +51,8 @@ export default function PreviewStep({ type, channelName }) {
   const [modTo, setModTo] = useState("");
   const [modText, setModText] = useState("");
   const [guide, setGuide] = useState({}); // flag id → { text, busy, error }
+  const [modError, setModError] = useState(""); // real Moderator Chat problems: shown outside the public conversation
+  const [connecting, setConnecting] = useState(false);
   const scroller = useRef(null);
   const epoch = useRef(0); // bumped by Reset and unmount: answers to older requests are dropped
   const live = useRef(state);
@@ -55,6 +64,8 @@ export default function PreviewStep({ type, channelName }) {
   useEffect(() => () => { epoch.current++; }, []);
   // Keep the conversation in the wizard draft so Back / Continue don't lose it.
   useEffect(() => { setView({ wz: { ...view.wz, preview: state } }); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Moderator answers from the real Moderator Chat, for this session only.
+  useEffect(() => { setState((s) => applyEvents(s, previewSignal, mid) || s); }, [previewSignal]);
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" }); }, [state.msgs.length, busy]);
 
   const save = (patch) => setView({ wz: { ...view.wz, type: type.key, persona: persona.key, preview: state, ...patch } });
@@ -67,9 +78,15 @@ export default function PreviewStep({ type, channelName }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await api("POST", "/chat/test", { draft: config, clock: live.current.clock, messages: linesFor(msgs, fresh, nameOf) });
+      const real = live.current.real;
+      const res = await api("POST", "/chat/test", { draft: config, clock: live.current.clock, messages: linesFor(msgs, fresh, nameOf), ...(real ? { realMod: true, session: live.current.session } : {}) });
       if (mine !== epoch.current) return; // reset or left while waiting: outdated
-      const { items, decisions } = itemsFrom(res, { mid, t: live.current.clock, spanish: !!live.current.scenarios.spanish, ackText });
+      const out = itemsFrom(res, { mid, t: live.current.clock, spanish: !!live.current.scenarios.spanish, ackText });
+      const { decisions } = out;
+      // With the real Moderator Chat, each hand-off is a Preview Test case there (or an error, shown in the panel).
+      const sent = new Map((res.moderator?.sent || []).map((x) => [x.ref, x.flag]));
+      const items = real ? out.items.map((m) => (m.kind === "flag" ? (sent.has(m.replyTo) ? { ...m, real: sent.get(m.replyTo) } : { ...m, undelivered: true }) : m)) : out.items;
+      setModError(res.moderator?.error || "");
       setState((s) => ({
         ...s, aiCalls: s.aiCalls + (res.asked ? 1 : 0), testedConfig: configKey(config),
         msgs: [...s.msgs.map((m) => (fresh.includes(m.id) ? { ...m, decision: decisions.get(m.id) || { status: "silent", reason: "No decision returned" } } : m)), ...items],
@@ -119,7 +136,25 @@ export default function PreviewStep({ type, channelName }) {
     setBusy(false);
     setError(null);
     setGuide({});
-    setState((s) => ({ ...PREVIEW_EMPTY, active: s.active, scenarios: s.scenarios }));
+    setModError("");
+    const session = newSession();
+    setState((s) => ({ ...PREVIEW_EMPTY, active: s.active, scenarios: s.scenarios, real: s.real, session }));
+    // A new session on the server closes the old one’s open Preview Test cases, so late answers can’t arrive here.
+    if (state.real) api("POST", "/chat/test-session", { session, draft: draftAiConfig(view.wz || {}), real: true }).catch((e) => setModError(e.message));
+  };
+
+  /** "Connect to real Moderator Chat": verified on the server (private channel, bot can post) before it turns on. */
+  const connectReal = async (on) => {
+    setConnecting(true);
+    setModError("");
+    try {
+      await api("POST", "/chat/test-session", { session: state.session, draft: draftAiConfig(view.wz || {}), real: on });
+      setState((s) => ({ ...s, real: on }));
+    } catch (e) {
+      setModError(e.message);
+    } finally {
+      setConnecting(false);
+    }
   };
 
   /* ---------- the sandbox Moderator Chat ---------- */
@@ -198,6 +233,11 @@ export default function PreviewStep({ type, channelName }) {
           </form>
           <div className="wz-ex"><Ico name="spark" />Try:{examples.map((q) => <button key={q} type="button" disabled={!active} onClick={() => setText(q)}>“{q}”</button>)}</div>
 
+          <div className="wz-sc wz-pv-real">
+            <div className="wz-sc-t"><Ico name="shield" /><b>Connect to real Moderator Chat</b><Sw checked={!!state.real} label="Connect to real Moderator Chat" disabled={connecting} onChange={connectReal} /></div>
+            <span>{state.real ? `Questions the AI hands over go to #${channels.find((c) => c.id === wz.modChannel)?.name || "your Moderator Chat"} as “Preview Test”. Approved answers come back here only.` : "Off: moderator hand-offs stay in this sandbox."}</span>
+          </div>
+
           <div className="wz-lbl2">Test conversation scenarios</div>
           <div className="wz-scen">
             {SCENARIOS.map(([key, icon, title, desc]) => (
@@ -243,15 +283,14 @@ export default function PreviewStep({ type, channelName }) {
                 if (m.kind === "note") return <div key={m.id} className="wz-dc-note"><Ico name="eyeOff" />{m.text}</div>;
                 // Flags aren't part of the public conversation: they're listed in the Moderator Chat panel below.
                 if (m.kind === "flag") return null;
-                const ref = m.replyTo && byId(m.replyTo), p = who(m), st = m.decision && STATUS[m.decision.status];
+                const ref = m.replyTo && byId(m.replyTo), p = who(m);
                 return (
                   <div key={m.id} className="wz-dc-msg">
                     {p ? <Avatar who={p} /> : <span className="wz-dc-av bot"><BotAvatar /></span>}
                     <div>
-                      {ref && <span className="wz-dc-replying">↪ Replying to @{label(ref)}: {ref.text.slice(0, 60)}{ref.text.length > 60 ? "…" : ""}</span>}
-                      <div className="wz-dc-who"><b>{label(m)}</b>{!p && <span className="wz-dc-app">APP</span>}{m.kind === "mod" && <span className="wz-dc-mod">MOD</span>}<small>{time(m.at)}{days(m.t || 0)}</small>{m.shared && <small className="wz-dc-sim">shared answer</small>}{m.approved && <small className="wz-dc-sim">approved by a moderator (sandbox)</small>}</div>
-                      <p>{m.text}</p>
-                      {st && <span className={"wz-dc-dec " + m.decision.status} title={m.decision.reason}><Ico name={st[1]} />{st[0]}<small>{m.decision.reason}</small></span>}
+                      {ref && <span className="wz-dc-replying">↪ Replying to @{label(ref)}: <Text text={ref.text.slice(0, 60) + (ref.text.length > 60 ? "…" : "")} channels={channels} /></span>}
+                      <div className="wz-dc-who"><b>{label(m)}</b>{!p && <span className="wz-dc-app">APP</span>}{m.kind === "mod" && <span className="wz-dc-mod">MOD</span>}<small>{time(m.at)}{days(m.t || 0)}</small></div>
+                      <p><Text text={m.text} channels={channels} /></p>
                     </div>
                   </div>
                 );
@@ -261,10 +300,22 @@ export default function PreviewStep({ type, channelName }) {
                 <div className="wz-pv-err" role="alert"><Ico name="x" /><span>The AI couldn’t answer: {error.message}</span><button className="btn sm" type="button" onClick={() => { decide(error.fresh, { status: "pending", reason: "Waiting for the AI" }); ask(state.msgs, error.fresh); }}>Try again</button></div>
               )}
             </div>
-            <div className="wz-dc-foot"><Ico name="help" />AI-powered preview. Nothing is posted to Discord.</div>
+            <div className="wz-dc-foot"><Ico name="help" />AI-powered preview. Nothing is posted to Discord General Chat.</div>
           </section>
+          {state.msgs.some((m) => m.decision) && (
+            <details className="tile wz-pv-diag">
+              <summary>Diagnostics <span className="muted">what the AI decided for each creator message</span></summary>
+              <ul>
+                {state.msgs.filter((m) => m.decision).map((m) => { const st = STATUS[m.decision.status] || STATUS.silent; return (
+                  <li key={m.id}><span className={"wz-dc-dec " + m.decision.status}><Ico name={st[1]} />{st[0]}</span><b>{nameOf(m.who)}:</b> “{m.text.slice(0, 70)}{m.text.length > 70 ? "…" : ""}” <small className="muted">{m.decision.reason}</small></li>
+                ); })}
+              </ul>
+              <small className="muted">AI calls this session: {state.aiCalls}</small>
+            </details>
+          )}
           <section className="tile wz-pv-mod" aria-label="Moderator Chat (sandbox)">
             <div className="wz-mc-head"><h3 className="wz-h">Moderator Chat</h3><span className="pill line">#{modName}</span><small className="muted">Sandbox · {flagging.silent ? "silent flagging" : "public acknowledgment + 👀"}</small></div>
+            {modError && <p className="wz-pv-errtxt" role="alert">{modError}</p>}
             {flags.length === 0 ? <p className="muted wz-sub">Messages the AI flags in this test show up here, separate from the public conversation.</p> : (
               <ul className="wz-pv-flags">
                 {flags.map((f) => { const q = byId(f.replyTo), g = guide[f.id] || {}, reply = f.draft || f.suggestion; return (
@@ -272,8 +323,10 @@ export default function PreviewStep({ type, channelName }) {
                     <b><Ico name="flame" />{q ? nameOf(q.who) : "A creator"}: “{q?.text}”</b>
                     <span>From #{channelName} · {time(q?.at || f.at)} · {f.category?.replace(/_/g, " ")} · {f.risk} risk{f.by === "rules" ? " · automatic check" : ""}</span>
                     <span>Reason: {f.reason}</span>
-                    <span>Public response: {f.silent ? "none (silent flagging)" : "short acknowledgment and a 👀 reaction"} · Status: <b className="wz-pv-st">{f.status === "answered" ? "Answered (sandbox)" : f.status === "dismissed" ? "Dismissed" : "Open"}</b></span>
-                    {f.status === "open" && (
+                    <span>Public response: {f.silent ? "none (silent flagging)" : "short acknowledgment and a 👀 reaction"} · Status: <b className="wz-pv-st">{{ answered: f.real ? "Answered by a moderator" : "Answered (sandbox)", dismissed: "Dismissed", rejected: "Response rejected" }[f.status] || "Open"}</b></span>
+                    {f.real && <span className="wz-pv-draft">🧪 Sent to #{modName} as Preview Test case #{f.real}{f.status === "open" ? ". Waiting for a moderator to reply there." : f.by ? ` · ${f.by}` : ""}</span>}
+                    {f.undelivered && <span className="wz-pv-errtxt">Not delivered to the real Moderator Chat.</span>}
+                    {f.status === "open" && !f.real && (
                       <>
                         {reply && <span className="wz-pv-draft">{f.draft ? "Draft from your guidance" : "AI suggestion"}: “{reply}”</span>}
                         <form className="wz-pv-guide" onSubmit={(e) => { e.preventDefault(); draftReply(f); }}>
