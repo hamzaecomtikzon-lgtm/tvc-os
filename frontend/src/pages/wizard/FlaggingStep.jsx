@@ -8,6 +8,7 @@ import { useApp } from "../../context/app.js";
 import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { ChannelPicker, findPreferred } from "./ChannelStep.jsx";
+import { activeOverrides, ackText } from "./sopRules.js";
 
 /** Mandatory safety controls are on and locked; the rest are preferences. */
 const SETTINGS = [
@@ -43,6 +44,7 @@ export default function FlaggingStep({ type, channelName }) {
   const f = { ...FLAG_DEFAULTS, ...wz.flagging, flagRisky: true, sendToMod: true };
   const modChannel = options.some((c) => c.id === wz.modChannel) ? wz.modChannel : pre;
   const [changing, setChanging] = useState(false);
+  const silent = activeOverrides(wz.rules).has("ack");
   const mod = options.find((c) => c.id === modChannel);
   const modName = mod ? mod.name : "moderator-chat";
   const [demo, setDemo] = useState({ draft: "", editing: false, text: "", status: "waiting", rule: false });
@@ -101,7 +103,8 @@ export default function FlaggingStep({ type, channelName }) {
           )}
           <div className="wz-ex-label"><Ico name="flame" />Example B: question flagged</div>
           <Msg name={B.creator} color="#00a8fc" time="4:07 PM">{B.q}</Msg>
-          <div className="wz-annot flag"><span className="wz-dc-tag">Simulator · not visible to creators</span><b><Ico name="flame" />Flagged privately to #{modName}</b><span>No public reply, no acknowledgment and no 👀 reaction. The AI won’t answer it publicly.</span></div>
+          {!silent && <Msg bot name={botName || "KREO AI"} tag={<span className="wz-dc-app">APP</span>} time="4:07 PM">{ackText(false)}</Msg>}
+          <div className="wz-annot flag"><span className="wz-dc-tag">Simulator · not visible to creators</span><b><Ico name="flame" />Flagged privately to #{modName}</b><span>{silent ? "No public reply, no acknowledgment and no 👀 reaction: your custom rule overrides the SOP acknowledgment." : "The AI doesn’t answer it. Per the SOP it only posts a short acknowledgment; add a custom rule on the Persona step to flag silently."}</span></div>
         </section>
 
         <section className="tile wz-col wz-mc" aria-label="Moderator Chat preview">

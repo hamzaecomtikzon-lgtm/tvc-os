@@ -3,7 +3,7 @@
  * Only General Chat has a setup journey for now; the later steps are built and reviewed one at a time.
  * The choice is kept in the app's view state (view.wz) so the next page can pick it up.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../context/app.js";
 import { Ico, PageHead } from "../components/ui.jsx";
 import { WizardSteps } from "./wizard/WizardSteps.jsx";
@@ -39,35 +39,43 @@ const HOW = [
 ];
 
 export default function AutomationWizard() {
-  const { view, setView, go, isAdmin, channels, user } = useApp();
-  const [type, setType] = useState(view.wz?.type || "general_chat");
+  const { view, setView, go, isAdmin, channels, gid, autos } = useApp();
+  // The draft belongs to one workspace's Discord server: a draft from another one is never carried over.
+  const foreign = !!view.wz && view.wz.gid !== gid;
+  useEffect(() => { if (foreign) setView({ wz: null }); }, [foreign, setView]);
+  const wz = foreign ? null : view.wz;
+  const [type, setType] = useState(() => (TYPES.find((t) => t.key === wz?.type && t.ready) ? wz.type : "general_chat"));
   const chosen = TYPES.find((t) => t.key === type);
-  const step = view.wz?.step || 1;
+  const step = wz?.step || 1;
+  // A live General Chat keeps running while this draft is set up; only Save & deploy may change it.
+  const liveChat = !!autos?.general_chat?.enabled;
 
+  // The one shared draft every later page extends (channel, modChannel, persona, sop, rules, flagging…).
+  // It lives in this tab's memory only: nothing is saved or switched on from the wizard until Save & deploy.
   const next = () => {
-    if (!chosen?.ready) return;
-    setView({ wz: { ...view.wz, type, step: 2 } });
+    if (!chosen?.ready || !isAdmin || !gid) return;
+    setView({ wz: { ...wz, gid, type, step: 2, replacesLive: liveChat } });
   };
   // Page 2 onwards (only General Chat has a setup journey so far).
-  const saved = TYPES.find((t) => t.key === view.wz?.type);
+  const saved = TYPES.find((t) => t.key === wz?.type);
   // Opened from an Edit button on Review & Deploy: offer a way straight back, keeping the whole draft.
-  const back = view.wz?.fromReview && step < 6 && view.wz?.channel && (
-    <div className="wz-return"><Ico name="edit" /><span>Editing from Review &amp; Deploy. Your other settings are kept.</span><button className="btn sm primary" type="button" onClick={() => setView({ wz: { ...view.wz, type: view.wz.type || type, step: 6, fromReview: false } })}>Return to review<Ico name="arrow" /></button></div>
+  const back = wz?.fromReview && step < 6 && wz?.channel && (
+    <div className="wz-return"><Ico name="edit" /><span>Editing from Review &amp; Deploy. Your other settings are kept.</span><button className="btn sm primary" type="button" onClick={() => setView({ wz: { ...wz, type: wz.type || type, step: 6, fromReview: false } })}>Return to review<Ico name="arrow" /></button></div>
   );
-  if (step >= 3 && saved?.ready && view.wz?.channel) {
-    const id = view.wz.channel;
+  if (step >= 3 && saved?.ready && wz?.channel) {
+    const id = wz.channel;
     const channelName = id.startsWith("name:") ? id.slice(5) : channels.find((c) => c.id === id)?.name || "general-chat";
     if (step >= 6) return <ReviewStep type={saved} channelName={channelName} />;
     const Step = step >= 5 ? FlaggingStep : step >= 4 ? PreviewStep : PersonaStep;
     return <>{back}<Step type={saved} channelName={channelName} /></>;
   }
   if (step >= 2 && saved?.ready) return <>{back}<ChannelStep type={saved} /></>;
-  const draft = !view.wz?.step && loadDraft(user?.brand);
+  const draft = !wz?.step && gid && loadDraft(gid);
 
   return (
     <>{back}<div className="wz">
       <PageHead title="Create a custom automation" desc="Set up your community automation step by step.">
-        {draft?.wz?.channel && <button className="btn" type="button" title={"Saved in this browser " + new Date(draft.savedAt).toLocaleString()} onClick={() => setView({ wz: draft.wz })}><Ico name="redo" />Resume saved draft</button>}
+        {draft?.wz?.channel && <button className="btn" type="button" title={"Saved in this browser " + new Date(draft.savedAt).toLocaleString()} onClick={() => setView({ wz: { ...draft.wz, gid } })}><Ico name="redo" />Resume saved draft</button>}
         <button className="btn ghost" type="button" disabled={!isAdmin} onClick={() => go("automation-builder", { cb: null })}><Ico name="edit" />Describe it in your own words instead</button>
       </PageHead>
 
@@ -115,8 +123,9 @@ export default function AutomationWizard() {
             <p className="muted wz-soon">{chosen.title} will get its own step-by-step setup soon. For now, set it up from the Automations page or describe it in your own words.</p>
           )}
           <div className="wz-acts">
-            <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin} onClick={next}>Continue to Channel<Ico name="arrow" /></button>
-            <button className="btn" type="button" onClick={() => go("automations")}>Cancel</button>
+            {liveChat && chosen.key === "general_chat" && <p className="muted wz-hint">Your live General Chat keeps running while you set this up. It only changes when you Save &amp; deploy.</p>}
+            <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin || !gid} title={!gid ? "Connect your Discord server first" : !isAdmin ? "Only owners and admins can set up automations" : ""} onClick={next}>Continue to Channel<Ico name="arrow" /></button>
+            <button className="btn" type="button" onClick={() => go("automations", { wz: null })}>Cancel</button>
           </div>
           {!chosen.ready && <p className="muted wz-hint">Select General Chat to continue.</p>}
         </aside>

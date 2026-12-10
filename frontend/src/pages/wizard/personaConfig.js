@@ -40,19 +40,22 @@ export const SOP = {
   title: "KREO community manager SOP",
   version: "Draft overview",
   summary: "KREO provides a ready-made Standard Operating Procedure, so you don’t need to write your own. Every persona follows it; the persona only changes communication style and tone.",
-  core: [
-    "Understand creator intent and conversation context.",
-    "Respond only when the response adds value.",
-    "Show empathy when creators are struggling.",
-    "Avoid repetitive or unnecessary responses.",
-    "Maintain individual creator conversation context.",
-    "Respect human moderator involvement.",
-    "Allow moderators up to 24 hours to handle unresolved conversations.",
-    "Use verified brand information.",
-    "Flag risky, tricky or unverified questions.",
-    "Maintain workspace privacy and security.",
+  // Same ids as the backend SOP (backend/src/chat/sop.js). Mandatory ones can't be overridden by a custom rule.
+  items: [
+    { id: "intent", text: "Understand creator intent and conversation context." },
+    { id: "value", text: "Respond only when the response adds value." },
+    { id: "empathy", text: "Show empathy when creators are struggling." },
+    { id: "repeat", text: "Avoid repetitive or unnecessary responses." },
+    { id: "context", text: "Maintain individual creator conversation context." },
+    { id: "moderators", text: "Respect human moderator involvement." },
+    { id: "wait24", text: "Allow moderators up to 24 hours to handle unresolved conversations." },
+    { id: "ack", text: "Send a brief public acknowledgment (or a 👀 reaction) when escalating a creator's question to the team." },
+    { id: "verified", text: "Use verified brand information.", mandatory: true },
+    { id: "flag", text: "Flag risky, tricky or unverified questions.", mandatory: true },
+    { id: "privacy", text: "Maintain workspace privacy and security.", mandatory: true },
   ],
 };
+SOP.core = SOP.items.map((i) => i.text);
 
 /** Shown as ideas only: none of these is added until the user adds it. */
 export const RULE_EXAMPLES = [

@@ -8,6 +8,7 @@ import { useApp } from "../../context/app.js";
 import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS } from "./personaConfig.js";
+import { activeOverrides, ackText } from "./sopRules.js";
 import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR, RISKY_EXAMPLE, getPreviewReply } from "./previewSim.js";
 
 const SCENARIOS = [
@@ -68,7 +69,12 @@ export default function PreviewStep({ type, channelName }) {
     const out = await getPreviewReply({ text: body, persona: persona.key, rules: wz.rules || [], spanish: !!sc.spanish, shared: !!other });
     if (!alive.current) return;
     setTyping(false);
-    if (out.flag) push({ id: mid(), kind: "flag", reason: out.flag.reason, replyTo: q.id, at: Date.now() });
+    if (out.flag) {
+      // Draft overrides apply here: by default the SOP posts a short public acknowledgment; a custom rule can make it silent.
+      const silent = activeOverrides(wz.rules).has("ack");
+      push({ id: mid(), kind: "flag", reason: out.flag.reason, replyTo: q.id, silent, at: Date.now() });
+      if (!silent) push({ id: mid(), kind: "ai", text: ackText(!!sc.spanish), replyTo: q.id, at: Date.now() + 1 });
+    }
     else if (out.quiet) push({ id: mid(), kind: "note", text: out.quiet, at: Date.now() });
     else push({ id: mid(), kind: "ai", text: out.reply, replyTo: other ? null : q.id, shared: !!other, at: Date.now() });
   };
@@ -155,7 +161,7 @@ export default function PreviewStep({ type, channelName }) {
                     <b><Ico name="flame" />Flagged for moderator review</b>
                     <span>Message from {ref ? nameOf(ref) : "a creator"}: “{ref?.text}”</span>
                     <span>Reason: {m.reason}</span>
-                    <span>Public AI response: none</span>
+                    <span>Public AI response: {m.silent === false ? "a short acknowledgment only (SOP)" : m.silent ? "none · your custom rule overrides the SOP acknowledgment" : "none"}</span>
                   </div>
                 );
                 const who = m.kind === "ai" ? null : m.kind === "mod" ? MODERATOR : FAKE_CREATORS.find((c) => c.key === m.who);

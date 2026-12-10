@@ -8,6 +8,8 @@
  *   POST /api/chat/training           add an entry { type, title?, body?, data?, scope?, startsAt?, expiresAt? }
  *   POST /api/chat/training/<id>      { action: "approve" | "update" | "disable" | "reject" | "restore" | "revert" | "remove", confirm?, ...fields }
  *   POST /api/chat/test               { messages: [{ author, text }], force? } → what the AI would do. Nothing is posted.
+ *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides, plus clashes
+ *                                     with the other rules. Read-only: nothing is saved or changed.
  *
  * Training: Owners and Admins manage and approve. Moderators can add entries, which wait as suggestions.
  * Deciding needs the Owner, Admin or Moderator role: checked here from the session, never from the browser.
@@ -21,6 +23,7 @@ import { dryRun } from "../chat/engine.js";
 import { learn } from "../chat/learn.js";
 import { chatDb } from "../chat/db.js";
 import { chatSettings } from "../chat/settings.js";
+import { checkRule } from "../chat/sop.js";
 import * as audit from "../audit.js";
 import { fail, readJson, send } from "./http.js";
 
@@ -82,6 +85,11 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
     if (action === "remove") { training.remove(ns, entry.id, me); return send(res, 200, {}); }
     throw fail(400, "Unknown action.");
   }
+  if (p === "/api/chat/sop-check" && m === "POST") {
+    if (!MANAGE.includes(user.role)) refuse("check custom rules");
+    const body = await readJson(req);
+    return send(res, 200, await checkRule(ns, body.rule, Array.isArray(body.rules) ? body.rules : []));
+  }
   if (p === "/api/chat/test" && m === "POST") {
     if (!SUGGEST.includes(user.role)) refuse("test the AI");
     const body = await readJson(req);
@@ -100,7 +108,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
 
 export async function chatRoute(ctx) {
   const { req, res, p, m, user, ns, me } = ctx;
-  if (p.startsWith("/api/chat/training") || p === "/api/chat/test") return trainingRoute(ctx);
+  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/sop-check") return trainingRoute(ctx);
   if (p === "/api/chat/flags" && m === "GET") {
     const gid = store.get(ns, "workspace/main")?.guildId;
     return send(res, 200, gid ? listFlags(ns, gid) : { open: [], history: [] });

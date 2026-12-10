@@ -3,11 +3,12 @@
  * Everything here is wizard draft state (view.wz): nothing is saved to the server or to AI Training yet.
  * The tone preview uses predefined sample replies, not live AI output (the interactive preview is page 4).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../context/app.js";
 import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS, RULE_EXAMPLES, RULE_PREVIEW, SAMPLE_QUESTION, SOP } from "./personaConfig.js";
+import { activeOverrides, checkRule } from "./sopRules.js";
 
 const norm = (t) => t.trim().replace(/\s+/g, " ").toLowerCase();
 let ruleSeq = 0;
@@ -52,6 +53,27 @@ export default function PersonaStep({ type, channelName }) {
   const taken = (text, except) => rules.some((r) => r.id !== except && norm(r.text) === norm(text));
   const ruleHit = rules.find((r) => r.on && RULE_PREVIEW.matches.test(r.text));
 
+  // Every new or edited rule is checked once against the SOP and the other rules (by meaning, read-only).
+  const latest = useRef(wz);
+  latest.current = wz;
+  const inFlight = useRef(new Set());
+  useEffect(() => {
+    for (const r of rules) {
+      const key = r.id + "|" + r.text;
+      if (r.check || inFlight.current.has(key)) continue;
+      inFlight.current.add(key);
+      checkRule(r, rules).then((check) => {
+        inFlight.current.delete(key);
+        const cur = latest.current;
+        if (!(cur.rules || []).some((x) => x.id === r.id && x.text === r.text)) return; // edited or deleted meanwhile
+        setView({ wz: { ...cur, rules: cur.rules.map((x) => (x.id === r.id && x.text === r.text ? { ...x, check } : x)) } });
+      });
+    }
+  }, [rules, setView]);
+  const overrides = activeOverrides(rules);
+  const textOf = (id) => SOP.items.find((i) => i.id === id)?.text || id;
+  const ruleText = (id) => rules.find((x) => x.id === id)?.text || "another rule";
+
   return (
     <div className="wz">
       <PageHead title="Create a custom automation" desc="Set up a General Chat automation step by step.">
@@ -90,8 +112,11 @@ export default function PersonaStep({ type, channelName }) {
             {sopOpen && (
               <div className="wz-sop" aria-label="SOP overview (read-only)">
                 <div className="wz-sop-t"><b>{SOP.title}</b><span className="muted">{SOP.version}</span></div>
-                <ol>{SOP.core.map((c) => <li key={c}>{c}</li>)}</ol>
-                <p className="muted"><Ico name="lock" />Managed by KREO. It can’t be edited or removed; add your own rules below instead.</p>
+                <ol>{SOP.items.map((c) => {
+                  const by = overrides.get(c.id);
+                  return <li key={c.id} className={by ? "over" : ""}><span>{c.text}</span>{c.mandatory && <span className="wz-req"><Ico name="lock" />Required</span>}{by && <span className="wz-over" title={"Custom rule: " + by.text}>Overridden by custom rule</span>}</li>;
+                })}</ol>
+                <p className="muted"><Ico name="lock" />Managed by KREO. It can’t be edited or removed. A custom rule can take priority over a customizable instruction for your workspace only; required safety, privacy and permission instructions always apply.</p>
               </div>
             )}
           </section>
@@ -100,7 +125,7 @@ export default function PersonaStep({ type, channelName }) {
             <div className="wz-rules-head">
               <div>
                 <h3 className="wz-h">Custom rules</h3>
-                <p className="muted wz-sub" style={{ marginBottom: 0 }}>Add your own rules to customize how the AI behaves in your community. These rules work alongside the predefined SOP.</p>
+                <p className="muted wz-sub" style={{ marginBottom: 0 }}>Add your own rules to customize how the AI behaves in your community. They work alongside the predefined SOP, and take priority where they conflict with a customizable instruction.</p>
               </div>
               {!adding && <button className="btn primary" type="button" onClick={() => { setAdding(true); setEditing(null); }}><Ico name="plus" />Add rule</button>}
             </div>
@@ -112,10 +137,17 @@ export default function PersonaStep({ type, channelName }) {
                 {rules.map((r) => (
                   <li key={r.id} className={r.on ? "" : "off"}>
                     {editing === r.id ? (
-                      <RuleEditor initial={r.text} label="Save" taken={(t) => taken(t, r.id)} onCancel={() => setEditing(null)} onSave={(text) => { setRules(rules.map((x) => (x.id === r.id ? { ...x, text } : x))); setEditing(null); }} />
+                      <RuleEditor initial={r.text} label="Save" taken={(t) => taken(t, r.id)} onCancel={() => setEditing(null)} onSave={(text) => { setRules(rules.map((x) => (x.id === r.id ? { ...x, text, check: undefined } : x))); setEditing(null); }} />
                     ) : (
                       <>
-                        <span className="wz-rule-t">{r.text}{!r.on && <small> · off</small>}</span>
+                        <span className="wz-rule-t">
+                          {r.text}{!r.on && <small> · off</small>}
+                          {[...overrides].some(([, x]) => x.id === r.id) && <span className="wz-over" title={"Takes priority over: " + [...overrides].filter(([, x]) => x.id === r.id).map(([id]) => textOf(id)).join(" · ")}>Overrides SOP</span>}
+                          {!r.check && <small className="muted"> · checking against the SOP…</small>}
+                          {r.check?.blocked?.length > 0 && <small className="wz-rule-note">Required instructions still apply: {r.check.blocked.map((b) => textOf(b.id)).join(" · ")}</small>}
+                          {r.check?.duplicates?.filter((d) => rules.some((x) => x.id === d.id)).map((d) => <small key={"d" + d.id} className="wz-rule-note">Similar to “{ruleText(d.id)}”</small>)}
+                          {r.check?.conflicts?.filter((d) => rules.some((x) => x.id === d.id)).map((d) => <small key={"c" + d.id} className="wz-rule-note warn">May conflict with “{ruleText(d.id)}”</small>)}
+                        </span>
                         <Sw checked={r.on} label={r.on ? "Turn this rule off" : "Turn this rule on"} onChange={(on) => setRules(rules.map((x) => (x.id === r.id ? { ...x, on } : x)))} />
                         <button className="btn ghost sm" type="button" aria-label="Edit rule" onClick={() => { setEditing(r.id); setAdding(false); }}><Ico name="edit" /></button>
                         <button className="btn ghost sm" type="button" aria-label="Delete rule" onClick={() => setRules(rules.filter((x) => x.id !== r.id))}><Ico name="x" /></button>

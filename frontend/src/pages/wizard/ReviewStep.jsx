@@ -11,14 +11,17 @@ import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS, SAMPLE_QUESTION, SOP } from "./personaConfig.js";
 import { FAKE_CREATORS } from "./previewSim.js";
 import { FLAG_DEFAULTS } from "./FlaggingStep.jsx";
+import { activeOverrides, ackText } from "./sopRules.js";
 
 /** Browser-only draft copy, until drafts can be saved to the workspace. */
-const draftKey = (brand) => "kreo.wz.draft:" + (brand || "");
-export function loadDraft(brand) {
-  try { return JSON.parse(localStorage.getItem(draftKey(brand)) || "null"); } catch { return null; }
+// Kept per Discord server, so one workspace never resumes another's draft.
+const draftKey = (gid) => "kreo.wz.draft:" + gid;
+export function loadDraft(gid) {
+  try { const d = JSON.parse(localStorage.getItem(draftKey(gid)) || "null"); return d?.wz?.gid === gid ? d : null; } catch { return null; }
 }
-function storeDraft(brand, wz) {
-  try { localStorage.setItem(draftKey(brand), JSON.stringify({ wz, savedAt: Date.now() })); return true; } catch { return false; }
+function storeDraft(gid, wz) {
+  if (!gid) return false;
+  try { localStorage.setItem(draftKey(gid), JSON.stringify({ wz: { ...wz, gid }, savedAt: Date.now() })); return true; } catch { return false; }
 }
 
 const clock = (at) => "Today at " + new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -56,7 +59,7 @@ function Msg({ name, color, time, reply, bot, children }) {
 const Label = ({ icon, text, test }) => <div className="wz-ex-label"><Ico name={icon} />{text}<span className="wz-rv-src">{test ? "From your test" : "Illustrative"}</span></div>;
 
 export default function ReviewStep({ type, channelName }) {
-  const { view, setView, channels, toast, botName, guild, user } = useApp();
+  const { view, setView, channels, toast, botName, guild, user, gid } = useApp();
   const wz = view.wz || {};
   const [sopOpen, setSopOpen] = useState(false);
   const bot = botName || "KREO AI";
@@ -64,6 +67,8 @@ export default function ReviewStep({ type, channelName }) {
 
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);
   const rulesOn = (wz.rules || []).filter((r) => r.on).length;
+  const over = activeOverrides(wz.rules);
+  const silent = over.has("ack");
   const msgs = wz.preview?.msgs || [];
   const tested = new Set(msgs.filter((m) => m.kind === "creator").map((m) => m.who)).size;
   const f = { ...FLAG_DEFAULTS, ...wz.flagging };
@@ -77,7 +82,7 @@ export default function ReviewStep({ type, channelName }) {
     { icon: "chat", label: "Automation type", value: type.title, step: 1 },
     { icon: "hash", label: "Channel", value: "#" + channelName + (pending ? " (not found in your server yet)" : ""), step: 2 },
     { icon: "users", label: "Persona", value: persona.name, step: 3 },
-    { icon: "lock", label: "Fixed SOP", value: "Fixed SOP applied to draft", sop: true },
+    { icon: "lock", label: "Fixed SOP", value: "Fixed SOP applied to draft" + (over.size ? ` · ${over.size} instruction${over.size > 1 ? "s" : ""} overridden by your rules` : ""), sop: true },
     { icon: "list", label: "Custom rules", value: rulesOn ? `${rulesOn} enabled rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", step: 3 },
     { icon: "play", label: "Fake creator preview", value: tested ? `Tested with ${tested} creator${tested > 1 ? "s" : ""} · ${msgs.length} message${msgs.length > 1 ? "s" : ""}` : "Not tested yet", step: 4 },
     { icon: "flame", label: "Flagging", value: "Risky questions flagged privately (required)", step: 5 },
@@ -96,7 +101,7 @@ export default function ReviewStep({ type, channelName }) {
   const t = fromTest(msgs);
   const at = (n) => clock(new Date().setHours(14, n, 0, 0));
   const saveDraft = () => {
-    if (storeDraft(user?.brand, { ...wz, step: 6, fromReview: false })) toast("Draft saved in this browser. Saving to your workspace comes with backend integration.");
+    if (storeDraft(gid, { ...wz, step: 6, fromReview: false })) toast("Draft saved in this browser. Saving to your workspace comes with backend integration.");
     else toast("Couldn’t save the draft: this browser blocks local storage.");
   };
 
@@ -120,7 +125,7 @@ export default function ReviewStep({ type, channelName }) {
                   ? <button className="btn ghost sm" type="button" aria-expanded={sopOpen} onClick={() => setSopOpen(!sopOpen)}>{sopOpen ? "Hide SOP" : "View SOP"}</button>
                   : <button className="btn ghost sm" type="button" onClick={() => go(r.step)}>Edit</button>}
                 {r.sop && sopOpen && (
-                  <div className="wz-rv-sop"><span className="wz-req"><Ico name="lock" />Predefined · read-only</span><ol>{SOP.core.map((c) => <li key={c}>{c}</li>)}</ol></div>
+                  <div className="wz-rv-sop"><span className="wz-req"><Ico name="lock" />Predefined · read-only</span><ol>{SOP.items.map((c) => <li key={c.id} className={over.has(c.id) ? "over" : ""}><span>{c.text}</span>{over.has(c.id) && <span className="wz-over" title={"Custom rule: " + over.get(c.id).text}>Overridden by custom rule</span>}</li>)}</ol></div>
                 )}
               </li>
             ))}
@@ -171,7 +176,8 @@ export default function ReviewStep({ type, channelName }) {
                 {t.flag
                   ? <Msg name={t.flag.who.name} color={t.flag.who.color} time={clock(t.flag.q.at)}>{t.flag.q.text}</Msg>
                   : <Msg name={DEMO.risky.name} color={DEMO.risky.color} time={at(36)}>{DEMO.risky.text}</Msg>}
-                <div className="wz-annot flag"><span className="wz-dc-tag">Simulator · not visible to creators</span><b><Ico name="flame" />Flagged privately to {modName ? "#" + modName : "your Moderator Chat"}</b><span>{t.flag ? t.flag.reason : DEMO.risky.reason} No public reply.</span></div>
+                {!silent && <Msg bot name={bot} time={at(36)} reply={{ name: t.flag ? t.flag.who.name : DEMO.risky.name, text: t.flag ? t.flag.q.text : DEMO.risky.text }}>{ackText(false)}</Msg>}
+                <div className="wz-annot flag"><span className="wz-dc-tag">Simulator · not visible to creators</span><b><Ico name="flame" />Flagged privately to {modName ? "#" + modName : "your Moderator Chat"}</b><span>{t.flag ? t.flag.reason : DEMO.risky.reason} {silent ? "Silent: your custom rule overrides the SOP acknowledgment." : "No answer in public, only the SOP’s short acknowledgment."}</span></div>
               </div>
             </div>
           </section>
@@ -182,7 +188,7 @@ export default function ReviewStep({ type, channelName }) {
               <b>Automation will run in #{channelName}</b>
               <span className="muted">After backend integration and a successful deployment, the AI will work in #{channelName} using:</span>
               <div className="wz-rv-chips">
-                {[persona.name, "Fixed SOP", rulesOn ? `${rulesOn} custom rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", "Mandatory flagging", modName ? "#" + modName : "Moderator channel not set", f.pauseOnMod ? "Human moderator priority" : "Moderator priority off"].map((c) => <span key={c} className="pill line">{c}</span>)}
+                {[persona.name, over.size ? `Fixed SOP (${over.size} overridden)` : "Fixed SOP", rulesOn ? `${rulesOn} custom rule${rulesOn > 1 ? "s" : ""}` : "No custom rules", "Mandatory flagging", modName ? "#" + modName : "Moderator channel not set", f.pauseOnMod ? "Human moderator priority" : "Moderator priority off"].map((c) => <span key={c} className="pill line">{c}</span>)}
               </div>
             </div>
             <span className="pill line wz-rv-status">Draft · not live</span>

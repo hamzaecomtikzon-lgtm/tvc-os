@@ -57,6 +57,8 @@ export function normalize(raw = {}) {
     modRole: /^\d{5,25}$/.test(s.modRole || "") ? s.modRole : "",
     // At most one review call per channel every `reviewEvery` minutes, and `reviewBudget` calls a day.
     review: s.review === true, reviewEvery: Math.round(num(s.reviewEvery, 2, 8, DEFAULTS.reviewEvery)), reviewBudget: Math.round(num(s.reviewBudget, 1, 500, DEFAULTS.reviewBudget)),
+    // Custom rules that replace customizable SOP instructions (sop.js). Written by deployment only; empty by default.
+    sopOverrides: (Array.isArray(s.sopOverrides) ? s.sopOverrides : []).slice(0, 20).map((o) => ({ id: text(o?.id, 32), rule: text(o?.rule, 500) })).filter((o) => o.id && o.rule.trim()),
     pace: FREQUENCY[frequency],
     minRisk: MIN_RISK[modSensitivity],
     // How sure the bot must be before joining a conversation nobody invited it into.

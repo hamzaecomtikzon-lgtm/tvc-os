@@ -31,6 +31,7 @@ import { verifiedFor } from "./facts.js";
 import { onModMessage } from "./assist.js";
 import { heard, phrases, pick } from "./training.js";
 import { learn } from "./learn.js";
+import { isOverridden } from "./sop.js";
 
 const WORKER = randomBytes(6).toString("hex"); // this backend instance, for claiming rows
 const TRIGGERS = new Set(["candidate", "addressed", "urgent", "open"]);
@@ -258,6 +259,7 @@ async function think(row) {
   // to its own message: the other creators in this batch are still answered.
   const trigger = (id) => triggers.find((m) => m.message_id === id);
   const held = new Set(), out = [];
+  const silentFlags = isOverridden(s, "ack");
   for (const f of dec.flags) {
     const m = context.find((x) => x.message_id === f.messageId);
     const own = dec.replies.find((r) => r.replyTo === f.messageId);
@@ -272,6 +274,8 @@ async function think(row) {
     if (soft) { out.push({ text: suggestion, replyTo: f.messageId, flag: raised.id }); continue; }
     // A genuine request that now waits for a person: the member is told so (only once the flag really exists).
     // Spam, scams and abuse are never acknowledged: nobody is tipped off.
+    // A custom rule may replace this (sop.js "ack"): then the flag is silent, with no message and no reaction.
+    if (silentFlags) continue;
     const ack = SOFT.has(f.category) && f.ack ? cleanReply(f.ack, s.knowledge + " " + s.voice).text : "";
     if (ack) out.push({ text: ack, replyTo: f.messageId, flag: null });
     else if (f.category === "needs_human") await discord.react(row.channel_id, f.messageId, ["👀"]);
