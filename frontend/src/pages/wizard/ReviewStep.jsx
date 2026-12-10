@@ -10,7 +10,8 @@ import { BotAvatar, Ico, PageHead } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS, SAMPLE_QUESTION } from "./personaConfig.js";
 import { FAKE_CREATORS } from "./previewSim.js";
-import { ackText, flagsOf, resolveDraft, useSop } from "./sopRules.js";
+import { ackText, draftAiConfig, flagsOf, resolveDraft, useSop } from "./sopRules.js";
+import { configKey } from "./previewApi.js";
 
 /** Browser-only draft copy, until drafts can be saved to the workspace. */
 // Kept per Discord server, so one workspace never resumes another's draft.
@@ -72,6 +73,9 @@ export default function ReviewStep({ type, channelName }) {
   const silent = over.has("ack");
   const msgs = wz.preview?.msgs || [];
   const tested = new Set(msgs.filter((m) => m.kind === "creator").map((m) => m.who)).size;
+  // Real AI testing: the draft the AI last answered with, compared with the draft as it is now.
+  const aiTested = !!wz.preview?.testedConfig;
+  const changed = aiTested && wz.preview.testedConfig !== configKey(draftAiConfig(wz));
   const f = flagsOf(wz.flagging);
   const mod = channels.find((c) => c.id === wz.modChannel && c.id !== wz.channel);
   const modName = mod?.name;
@@ -85,7 +89,7 @@ export default function ReviewStep({ type, channelName }) {
     { icon: "users", label: "Persona", value: persona.name, step: 3 },
     { icon: "lock", label: "Fixed SOP", value: "Fixed SOP applied to draft" + (over.size ? ` · ${over.size} instruction${over.size > 1 ? "s" : ""} overridden by your rules` : ""), sop: true },
     { icon: "list", label: "Custom rules", value: rulesOn ? `${rulesOn} enabled rule${rulesOn > 1 ? "s" : ""}${resolved.skipped.size ? ` · ${resolved.skipped.size} not sent (repeats or refused)` : ""}` : "No custom rules", step: 3 },
-    { icon: "play", label: "Fake creator preview", value: tested ? `Tested with ${tested} creator${tested > 1 ? "s" : ""} · ${msgs.length} message${msgs.length > 1 ? "s" : ""}` : "Not tested yet", step: 5 },
+    { icon: "play", label: "Fake creator preview", value: !aiTested ? "Real AI not tested yet" : `Real AI tested with ${tested} creator${tested > 1 ? "s" : ""}` + (changed ? " · settings changed since, test again" : ""), step: 5 },
     { icon: "flame", label: "Flagging", value: ["Risky questions (required)", f.negativeFeedback && "negative product feedback", silent ? "silent" : "with a public acknowledgment"].filter(Boolean).join(" · "), step: 4 },
     { icon: "shield", label: "Moderator Chat", value: modName ? "#" + modName : "Not selected", step: 2 },
     { icon: "calendar", label: "Moderator handoff", value: handoff, step: 4 },
@@ -94,7 +98,7 @@ export default function ReviewStep({ type, channelName }) {
     [!!wz.channel && !pending, pending ? `#${channelName} isn’t in your Discord server yet` : "General Chat channel selected" + (wz.channel ? ` (#${channelName})` : "")],
     [!!persona, `Persona selected (${persona.name})`],
     [!!wz.sop, "Fixed SOP assigned"],
-    [tested > 0, tested ? `Preview tested (${tested} creator${tested > 1 ? "s" : ""})` : "Preview not tested yet"],
+    [aiTested && !changed, !aiTested ? "Real AI preview not tested yet" : changed ? "Settings changed after the AI preview: test again" : `Real AI preview tested (${tested} creator${tested > 1 ? "s" : ""})`],
     [!!wz.flagging, wz.flagging ? "Flagging configured" : "Flagging not reviewed yet"],
     [!!modName, modName ? `Moderator channel selected (#${modName})` : "Moderator channel not selected"],
   ];

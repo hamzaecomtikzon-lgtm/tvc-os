@@ -32,6 +32,7 @@ import { onModMessage } from "./assist.js";
 import { heard, phrases, pick } from "./training.js";
 import { learn } from "./learn.js";
 import { isOverridden } from "./sop.js";
+import { withDraft } from "./draft.js";
 
 const WORKER = randomBytes(6).toString("hex"); // this backend instance, for claiming rows
 const TRIGGERS = new Set(["candidate", "addressed", "urgent", "open"]);
@@ -174,7 +175,9 @@ function followUp(ns, row, snapshot) {
 async function ask(ns, g, s, { context, triggers, purpose = "decision" }) {
   const gid = g.guildId, cfg = cfgOf(ns, gid), owner = store.owner(ns);
   const text = triggers.map((m) => m.content).join(" ");
-  const training = pick(ns, gid, text);
+  const skip = new Set(s.skipTraining || []), picked = pick(ns, gid, text);
+  // The wizard preview can leave out AI Training instructions a draft rule is set to replace.
+  const training = skip.size ? Object.fromEntries(Object.entries(picked).map(([k, v]) => [k, v.filter((e) => !skip.has(String(e.id)))])) : picked;
   const out = await ai.chatDecision({
     ns, purpose,
     system: systemPrompt({
@@ -192,26 +195,70 @@ const sure = (s, row, t, triggers, r) => t.kind === "addressed" || (t.kind === "
 /**
  * The test playground: what the AI would do with these messages, without posting, flagging or storing anything.
  * `lines`: [{ author, text }]. `force` asks the model even when the rules would have skipped the messages.
+ *
+ * With `draft` (the automation wizard's interactive preview) the wizard's unsaved settings are used instead of
+ * the deployed ones (validated in draft.js), and a line can carry more: `{ ref, key, role: creator | moderator |
+ * bot, replyTo: ref, t: simulated minutes, new }`. Only `new` creator lines are decided on; the rest is context.
+ * `clock` is the simulated time in minutes, for the 24-hour moderator wait. Usage is counted as "preview".
  */
-export async function dryRun(ns, gid, lines, { force = false } = {}) {
+export async function dryRun(ns, gid, lines, { force = false, draft = null, clock = null } = {}) {
   const g = store.get(ns, "discord/" + gid);
-  const s = chatSettings(ns, gid);
   if (!g) throw Object.assign(new Error("Connect your Discord server first."), { status: 409 });
+  const s = draft ? withDraft(chatSettings(ns, gid), draft, g) : chatSettings(ns, gid);
   const botName = cfgOf(ns, gid).botName || g.botName || "Bot";
   const trained = phrases(ns, gid), now = Date.now();
-  const rows = lines.slice(0, 12).map((l, i, all) => {
+  const src = draft ? lines.slice(-40) : lines.slice(0, 12);
+  const min = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1e6, Number(v))) : null);
+  const base = now - (min(clock) ?? 0) * 60_000;
+  const rows = src.map((l, i, all) => {
     const text = String(l.text || "").trim().slice(0, 800), author = String(l.author || "Creator").trim().slice(0, 40) || "Creator";
+    const role = draft && ["moderator", "bot"].includes(l.role) ? l.role : "creator";
+    const at = draft && min(l.t) != null ? base + min(l.t) * 60_000 + i : now - (all.length - i) * 1000;
+    const ref = draft ? String(l.ref ?? i).slice(0, 40) : null;
+    const target = draft && l.replyTo != null ? all.find((x) => String(x.ref) === String(l.replyTo)) : null;
+    const id = { message_id: "t" + (i + 1), channel_id: s.channel, author_id: (role === "creator" ? "test:" : role + ":") + String(l.key || author).toLowerCase().slice(0, 40), author_name: author, content: text, reply_name: target ? String(target.author || "").slice(0, 40) : null, at, ref, role, fresh: draft ? l.new === true && role === "creator" : true };
+    if (role === "bot") return { ...id, who: 2, kind: "bot", signals: null, verdict: null };
+    if (role === "moderator") return { ...id, who: 3, kind: "moderator", signals: null, verdict: null, to: target ? String(target.key || target.author || "").toLowerCase() : null };
     const risk = s.detect ? riskOf(text, { trusted: hostsIn(s.knowledge) }) : { signals: [], score: 0, verdict: null };
     let kind = kindOf({ text }, { mode: s.replyTo, botName });
     if (kind === "talk" && heard(text, trained)) kind = "candidate";
-    return { message_id: "t" + (i + 1), channel_id: s.channel, author_id: "test:" + author.toLowerCase(), author_name: author, who: 0, content: text, reply_name: null, signals: risk.signals.join(", ") || null, at: now - (all.length - i) * 1000, kind: risk.verdict ? "flagged" : risk.score >= 2 ? "urgent" : kind, verdict: risk.verdict };
+    // A creator the bot answered earlier in the preview who keeps going is following up, as in the live chat.
+    if (draft && (kind === "talk" || kind === "open") && all.slice(0, i).some((x) => x.role === "bot" && String(all.find((y) => String(y.ref) === String(x.replyTo))?.key || "") === String(l.key || ""))) kind = "candidate";
+    return { ...id, who: 0, signals: risk.signals.join(", ") || null, kind: risk.verdict ? "flagged" : risk.score >= 2 ? "urgent" : kind, verdict: risk.verdict };
   }).filter((r) => r.content);
-  const seen = rows.map((r) => ({ id: r.message_id, author: r.author_name, text: r.content, kind: r.kind, ...(r.verdict ? { rule: r.verdict.reason } : {}) }));
-  let triggers = rows.filter((r) => TRIGGERS.has(r.kind));
+  // Moderator priority (SOP "moderators" and "wait24", unless a rule or the flagging step turned them off): a
+  // creator a moderator replied to is left to the moderator, for 24 simulated hours when the wait is on.
+  const hold = new Map();
+  if (draft && !isOverridden(s, "moderators")) {
+    const end = base + (min(clock) ?? 0) * 60_000;
+    for (const m of rows.filter((r) => r.role === "moderator" && r.to)) {
+      const until = isOverridden(s, "wait24") ? Infinity : m.at + 24 * 3600_000;
+      if (end < until) hold.set(m.to, `${m.author_name} (moderator) is handling this conversation${until === Infinity ? "" : "; the AI waits 24 hours (simulated) before stepping back in"}`);
+      else hold.delete(m.to);
+    }
+  }
+  const keyOf = (r) => r.author_id.slice(5);
+  const seen = rows.map((r) => ({ id: r.message_id, ...(draft ? { ref: r.ref, role: r.role } : {}), author: r.author_name, text: r.content, kind: r.kind, ...(r.verdict ? { rule: r.verdict.reason } : {}) }));
+  let triggers = rows.filter((r) => r.fresh && TRIGGERS.has(r.kind) && !hold.has(keyOf(r)));
   if (!triggers.length && force && rows.length) { rows.at(-1).kind = "candidate"; triggers = [rows.at(-1)]; }
-  if (!triggers.length) return { messages: seen, asked: false, replies: [], flags: [], topics: [], training: [] };
-  const { dec, training } = await ask(ns, g, s, { context: rows, triggers, purpose: "test" });
-  if (!dec) return { messages: seen, asked: true, declined: true, replies: [], flags: [], topics: [], training: [] };
+  // Messages the automatic checks are sure about go straight to the moderators in the live chat (no AI call).
+  const ruled = draft ? rows.filter((r) => r.fresh && r.verdict).map((r) => ({ to: r.message_id, category: r.verdict.category, risk: r.verdict.risk, reason: r.verdict.reason, suggestion: "", acknowledgement: "", by: "rules" })) : [];
+  const decide = (replies, flags, asked) => !draft ? undefined : rows.filter((r) => r.fresh).map((r) => {
+    const f = flags.find((x) => x.to === r.message_id);
+    if (f) return { id: r.message_id, ref: r.ref, status: "flagged", reason: f.reason };
+    if (hold.has(keyOf(r))) return { id: r.message_id, ref: r.ref, status: "moderator", reason: hold.get(keyOf(r)) };
+    const own = replies.find((x) => x.sent && x.to === r.message_id);
+    if (own) return { id: r.message_id, ref: r.ref, status: "replied", reason: "Answered this creator directly" };
+    const shared = replies.find((x) => x.sent && x.shared);
+    if (shared && triggers.includes(r)) return { id: r.message_id, ref: r.ref, status: "shared", reason: "Covered by one shared answer for everyone asking" };
+    const held = replies.find((x) => !x.sent && x.to === r.message_id);
+    const why = held ? held.why : !TRIGGERS.has(r.kind) ? "Nothing the AI needs to answer (small talk or not a question)" : asked ? "The AI decided a reply wasn’t needed" : "Not sent to the AI";
+    return { id: r.message_id, ref: r.ref, status: "silent", reason: why };
+  });
+  const empty = { replies: [], flags: ruled, topics: [], training: [] };
+  if (!triggers.length) return { messages: seen, asked: false, ...empty, decisions: decide([], ruled, false) };
+  const { dec, training } = await ask(ns, g, s, { context: rows, triggers, purpose: draft ? "preview" : "test" });
+  if (!dec) return { messages: seen, asked: true, declined: true, ...empty, decisions: decide([], ruled, true) };
   const held = new Set(dec.flags.map((f) => f.messageId));
   const replies = dec.replies.map((r) => {
     const t = triggers.find((m) => m.message_id === r.replyTo) || (dec.replies.length === 1 || r.shared ? triggers.at(-1) : null);
@@ -219,11 +266,12 @@ export async function dryRun(ns, gid, lines, { force = false } = {}) {
     const why = !t ? "no message to attach it to" : held.has(t.message_id) && !r.shared ? "waits for a moderator (flagged)" : !clean.text ? clean.why : !sure(s, null, t, triggers, r) ? `not sure enough to join in (${r.confidence} of ${s.threshold})` : "";
     return { to: r.shared ? null : t?.message_id || null, shared: r.shared, text: clean.text || r.text, confidence: r.confidence, sent: !why, why };
   });
+  const flags = [...ruled, ...dec.flags.map((f) => ({ to: f.messageId, category: f.category, risk: f.risk, reason: f.reason, suggestion: f.suggestion, acknowledgement: f.ack }))];
   const all = [...training.essentials, ...training.conditional, ...training.knowledge, ...training.examples];
   return {
-    messages: seen, asked: true, replies, topics: dec.topics,
-    flags: dec.flags.map((f) => ({ to: f.messageId, category: f.category, risk: f.risk, reason: f.reason, suggestion: f.suggestion, acknowledgement: f.ack })),
+    messages: seen, asked: true, replies, topics: dec.topics, flags,
     training: all.map((e) => ({ id: e.id, type: e.type, title: e.title, used: dec.used.includes(e.id) })),
+    ...(draft ? { decisions: decide(replies, flags, true), silentFlags: isOverridden(s, "ack") } : {}),
   };
 }
 

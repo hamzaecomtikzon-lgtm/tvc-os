@@ -7,7 +7,9 @@
  *   GET  /api/chat/training           this workspace's AI training, learning topics and AI usage
  *   POST /api/chat/training           add an entry { type, title?, body?, data?, scope?, startsAt?, expiresAt? }
  *   POST /api/chat/training/<id>      { action: "approve" | "update" | "disable" | "reject" | "restore" | "revert" | "remove", confirm?, ...fields }
- *   POST /api/chat/test               { messages: [{ author, text }], force? } → what the AI would do. Nothing is posted.
+ *   POST /api/chat/test               { messages: [{ author, text }], force?, draft?, clock? } → what the AI would do. Nothing is posted.
+ *                                     With `draft` (the automation wizard preview, owners and admins) the unsaved wizard settings are used.
+ *   POST /api/chat/test-draft         { draft, creator, message, context, suggestion, instruction } → a sandbox reply draft. Nothing is stored.
  *   GET  /api/chat/sop                the predefined SOP (version, mandatory and customizable instructions)
  *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides or repeats, and
  *                                     clashes with the other draft rules and this workspace's active AI Training.
@@ -22,6 +24,8 @@ import { decide, listFlags } from "../chat/flags.js";
 import { draftFor } from "../chat/assist.js";
 import * as training from "../chat/training.js";
 import { dryRun } from "../chat/engine.js";
+import { withDraft } from "../chat/draft.js";
+import { previewDraft } from "../chat/assist.js";
 import { learn } from "../chat/learn.js";
 import { chatDb } from "../chat/db.js";
 import { chatSettings } from "../chat/settings.js";
@@ -30,6 +34,17 @@ import * as audit from "../audit.js";
 import { fail, readJson, send } from "./http.js";
 
 const MANAGE = ["Owner", "Admin"], SUGGEST = ["Owner", "Admin", "Moderator"];
+
+// The wizard preview calls the AI on every message, so it has its own limits per workspace.
+const PREVIEW_LIMITS = { minute: 15, day: 300 };
+const previewCalls = new Map(); // workspace → [timestamps]
+function previewLimit(ns) {
+  const now = Date.now(), list = (previewCalls.get(ns) || []).filter((t) => now - t < 864e5);
+  if (list.filter((t) => now - t < 60_000).length >= PREVIEW_LIMITS.minute) throw fail(429, "That’s a lot of preview messages in a minute. Wait a moment and try again.", "rate_limited");
+  if (list.length >= PREVIEW_LIMITS.day) throw fail(429, "The AI preview limit for today is used up. Try again tomorrow.", "rate_limited");
+  list.push(now);
+  previewCalls.set(ns, list);
+}
 
 async function trainingRoute({ req, res, p, m, user, ns, me }) {
   const gid = store.get(ns, "workspace/main")?.guildId;
@@ -96,22 +111,36 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
   if (p === "/api/chat/test" && m === "POST") {
     if (!SUGGEST.includes(user.role)) refuse("test the AI");
     const body = await readJson(req);
+    const draft = body.draft != null;
+    if (draft && !MANAGE.includes(user.role)) refuse("preview an automation draft");
+    if (!gid) throw fail(409, "Connect your Discord server first.", "no_server");
     const lines = (Array.isArray(body.messages) ? body.messages : []).filter((l) => l && typeof l.text === "string" && l.text.trim());
     if (!lines.length) throw fail(400, "Write at least one creator message.", "empty", "messages");
+    if (draft && !lines.some((l) => l.new === true && (l.role || "creator") === "creator")) throw fail(400, "Send a creator message first.", "empty", "messages");
+    if (draft) previewLimit(ns);
     try {
-      return send(res, 200, await dryRun(ns, gid, lines, { force: body.force === true }));
+      return send(res, 200, await dryRun(ns, gid, lines, { force: body.force === true, ...(draft ? { draft: body.draft, clock: body.clock } : {}) }));
     } catch (e) {
       if (e.status) throw fail(e.status, e.message);
       console.error("[chat test]", e.message);
       throw fail(502, "The AI couldn’t be reached just now. Try again.", "ai_failed");
     }
   }
+  if (p === "/api/chat/test-draft" && m === "POST") {
+    if (!MANAGE.includes(user.role)) refuse("preview an automation draft");
+    if (!gid) throw fail(409, "Connect your Discord server first.", "no_server");
+    const body = await readJson(req);
+    let s;
+    try { s = withDraft(chatSettings(ns, gid), body.draft, store.get(ns, "discord/" + gid)); } catch (e) { throw fail(e.status || 400, e.message); }
+    previewLimit(ns);
+    return send(res, 200, await previewDraft(ns, s, body));
+  }
   return undefined;
 }
 
 export async function chatRoute(ctx) {
   const { req, res, p, m, user, ns, me } = ctx;
-  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
+  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/test-draft" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
   if (p === "/api/chat/flags" && m === "GET") {
     const gid = store.get(ns, "workspace/main")?.guildId;
     return send(res, 200, gid ? listFlags(ns, gid) : { open: [], history: [] });

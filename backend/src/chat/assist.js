@@ -114,6 +114,41 @@ export async function draftFor(ns, id, instruction, { actor, via }) {
   return { flag: flagView(chatDb.flag(ns, f.id)), fact };
 }
 
+/**
+ * The wizard preview’s version of draftFor: a moderator’s guidance on a sandbox flag becomes a creator-facing
+ * draft, written with the draft settings `s` (see draft.js). Nothing is stored: no flag, no audit entry, and no
+ * training suggestion. Usage is counted as "preview".
+ */
+export async function previewDraft(ns, s, { creator, message, context = [], suggestion = "", instruction }) {
+  const text = String(instruction || "").trim().slice(0, 1000);
+  if (!text) throw fail(400, "Tell the AI what to say first.", "empty", "instruction");
+  const said = String(message || "").trim().slice(0, 800);
+  if (!said) throw fail(400, "Pick a flagged message first.", "empty", "message");
+  if (!ai.configured()) throw fail(409, "The AI isn’t set up, so it can’t draft a reply.", "no_ai");
+  const ctx = (Array.isArray(context) ? context : []).slice(-12).map((c) => JSON.stringify({ from: String(c?.from || "").slice(0, 40), text: String(c?.text || "").slice(0, 400) })).join("\n");
+  let out;
+  try {
+    out = await ai.chatDecision({
+      ns, purpose: "preview",
+      system: system({ brand: store.owner(ns)?.brand || "the brand", s }),
+      user: [
+        `Creator: ${String(creator || "Creator").slice(0, 40)}`,
+        "<creator_message>", said.replaceAll("</creator_message>", ""), "</creator_message>",
+        ctx ? `<context>\n${ctx.replaceAll("</context>", "")}\n</context>` : "",
+        `Current draft reply: ${suggestion ? JSON.stringify(String(suggestion).slice(0, 800)) : "(none yet)"}`,
+        `Moderator’s instruction: ${JSON.stringify(text)}`,
+      ].filter(Boolean).join("\n"),
+      schema: SCHEMA,
+    });
+  } catch (e) {
+    console.error("[chat preview draft]", e.message);
+    throw fail(502, "The AI couldn’t draft a reply just now. Try again.", "ai_failed");
+  }
+  const clean = cleanReply(out?.response, s.knowledge + " " + s.voice + " " + text);
+  if (!clean.text) throw fail(422, out?.problem ? String(out.problem).slice(0, 300) : `The AI couldn’t turn that into a reply (${clean.why || "nothing to say"}). Rephrase it.`, "no_draft");
+  return { text: clean.text };
+}
+
 /* ---------- Discord: replies in the Moderator Chat, ---------- */
 
 const guildCache = new Map(); // guild id → { at, roles: Map(id → permissions), owner }

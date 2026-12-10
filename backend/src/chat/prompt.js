@@ -114,7 +114,7 @@ export function userPrompt({ channel, context, triggers, verified = [], training
   const lines = context.map((m) => JSON.stringify({
     id: m.message_id,
     ...(ids.has(m.message_id) ? { new: true } : {}),
-    from: m.who === 2 ? "you (the bot)" : clip(m.author_name, 40) + (m.who === 1 ? " [another bot]" : ""),
+    from: m.who === 2 ? "you (the bot)" : clip(m.author_name, 40) + (m.who === 1 ? " [another bot]" : m.who === 3 ? " [moderator]" : ""),
     ...(m.reply_name ? { replying_to: m.reply_name } : {}),
     text: clip(m.content, 500).replaceAll("</channel_messages>", ""),
     ...(m.signals ? { automatic_checks: m.signals } : {}),

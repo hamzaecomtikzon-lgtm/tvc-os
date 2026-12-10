@@ -1,0 +1,56 @@
+/*
+ * Step 5 (Interactive Preview): turning the sandbox conversation into a request for the real chat manager
+ * (POST /api/chat/test with the wizard draft) and its answer back into conversation items. No React here, so the
+ * backend tests can check it too.
+ *
+ * Conversation items (kept in view.wz.preview.msgs):
+ *   creator { id, who, text, at, t, decision? }   ai { id, text, replyTo?, shared?, at, t }
+ *   mod { id, text, replyTo, to, at, t }          flag { id, replyTo, reason, category, risk, by, silent, status, suggestion }
+ *   note { id, text }
+ * `t` is the simulated clock in minutes (the 24-hour moderator wait).
+ */
+
+export const PREVIEW_EMPTY = { active: "", msgs: [], scenarios: {}, clock: 0, testedConfig: null, aiCalls: 0 };
+const ROLE = { creator: "creator", ai: "bot", mod: "moderator" };
+
+/** The request lines: every public message in order; the ids in `fresh` are the ones to decide on. */
+export function linesFor(msgs, fresh, names) {
+  const ids = new Set(fresh);
+  return msgs.filter((m) => ROLE[m.kind]).map((m) => ({
+    ref: m.id, role: ROLE[m.kind], key: m.kind === "creator" ? m.who : m.kind === "mod" ? "sam" : "bot",
+    author: m.kind === "creator" ? names(m.who) : m.kind === "mod" ? "Sam" : "Bot", text: m.text,
+    ...(m.replyTo ? { replyTo: m.replyTo } : {}), t: m.t || 0, ...(ids.has(m.id) ? { new: true } : {}),
+  }));
+}
+
+/** A stable fingerprint of the draft the AI was tested with (Step 6 compares it with the current draft). */
+export const configKey = (config) => JSON.stringify(config);
+
+/**
+ * The server's answer as new conversation items, plus each fresh creator message's decision.
+ * `mid()` makes ids; `t` is the current simulated clock.
+ */
+export function itemsFrom(res, { mid, t, now = Date.now(), spanish = false, ackText }) {
+  const refOf = new Map((res.messages || []).map((m) => [m.id, m.ref]));
+  const decisions = new Map((res.decisions || []).map((d) => [d.ref, { status: d.status, reason: d.reason }]));
+  const out = [];
+  let k = 0;
+  for (const f of res.flags || []) {
+    const replyTo = refOf.get(f.to);
+    if (!replyTo) continue;
+    const silent = res.silentFlags !== false;
+    out.push({ id: mid(), kind: "flag", replyTo, reason: f.reason, category: f.category, risk: f.risk, by: f.by || "ai", silent, status: "open", suggestion: f.suggestion || "", at: now + k++, t });
+    // Without silent flagging the SOP posts a short public acknowledgment (the 👀 reaction is noted on the flag).
+    if (!silent && f.by !== "rules") out.push({ id: mid(), kind: "ai", text: f.acknowledgement || ackText(spanish), replyTo, at: now + k++, t, ack: true });
+  }
+  for (const r of res.replies || []) {
+    if (!r.sent) continue;
+    out.push({ id: mid(), kind: "ai", text: r.text, ...(r.shared ? { shared: true } : { replyTo: refOf.get(r.to) }), at: now + k++, t });
+  }
+  return { items: out, decisions };
+}
+
+export const STATUS = {
+  replied: ["Replied", "check"], shared: ["Shared reply", "users"], silent: ["Stayed silent", "eyeOff"],
+  flagged: ["Flagged", "flame"], moderator: ["Moderator handling", "shield"], error: ["AI error", "x"], pending: ["Thinking…", "spark"],
+};
