@@ -625,6 +625,27 @@ test("hardening keeps workspaces apart and mandatory rules intact", async () => 
 /* ---------- Phase 4: learning from conversations ---------- */
 
 const obs = await import("../src/intelligence/observe.js");
+const rollout = await import("../src/rollout.js");
+// Continuous learning runs only in the rollout's test workspaces (KREO_LEARNING_WORKSPACES): these tests' workspaces.
+process.env.KREO_LEARNING_WORKSPACES = "p4o1, p4o2,p4o3,p4o4,p4o5,p4o5-b,p5h";
+
+test("rollout: only listed internal workspace ids get continuous learning; unset, empty or invalid means off", () => {
+  const was = process.env.KREO_LEARNING_WORKSPACES;
+  const sig = (ns) => obs.submitSignal(ns, G3, { source: "moderator_chat", thread: "r", ref: "roll-" + ns + Math.random(), author: "Mia", authority: "moderator", text: "From now on keep payout answers short." });
+  try {
+    assert.ok(rollout.learningOn("p4o2") && rollout.learningOn("p4o5"), "spaces and commas both separate ids");
+    assert.equal(rollout.learningOn("p4zz"), false);
+    assert.equal(sig("p4zz"), false, "an unlisted workspace stores no learning signal");
+    assert.equal(rollout.learningOn(G3), false, "a Discord server id is not a workspace id");
+    for (const v of [undefined, "", "   ", "*", "all", "p4o1!"]) {
+      if (v === undefined) delete process.env.KREO_LEARNING_WORKSPACES; else process.env.KREO_LEARNING_WORKSPACES = v;
+      assert.equal(rollout.learningOn("p4o1"), false, JSON.stringify(v) + " keeps it off");
+      assert.equal(rollout.learningOn("*"), false);
+      assert.equal(sig("p4o1"), false);
+    }
+  } finally { process.env.KREO_LEARNING_WORKSPACES = was; }
+  assert.equal(obs.pendingSignals("p4o1", G3), 0, "nothing was stored while off");
+});
 const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 /** The short id the observation call gave the message containing `text`. */
 const idOf = (a, text) => { for (const l of a.user.split("\n")) if (l.startsWith('{"ref"')) for (const m of JSON.parse(l).messages) if (m.text.includes(text)) return m.id; return "none"; };

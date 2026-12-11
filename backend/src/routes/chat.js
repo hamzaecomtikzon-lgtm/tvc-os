@@ -17,6 +17,8 @@
  *   POST /api/chat/sop-check          { rule, rules?: [{ id, text }] } → SOP instructions the rule overrides or repeats, and
  *                                     clashes with the other draft rules and this workspace's active AI Training.
  *                                     Read-only: nothing is saved or changed.
+ *   POST /api/chat/deploy             { draft } (owners and admins) → Save & deploy: the wizard draft, checked again here, updates the
+ *                                     one existing General Chat record. Nothing changes when a check fails (chat/deploy.js).
  *
  * Training: Owners and Admins manage and approve. Moderators can add entries, which wait as suggestions.
  * Deciding needs the Owner, Admin or Moderator role: checked here from the session, never from the browser.
@@ -29,6 +31,7 @@ import * as training from "../chat/training.js";
 import { learningPolicy, pendingSignals, setLearningPolicy } from "../intelligence/observe.js";
 import { dryRun } from "../chat/engine.js";
 import { withDraft } from "../chat/draft.js";
+import { deployDraft } from "../chat/deploy.js";
 import { previewDraft } from "../chat/assist.js";
 import { escalate, startSession } from "../chat/previewMod.js";
 import { cfgOf } from "../jobs/shared.js";
@@ -161,6 +164,11 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
     const body = await readJson(req);
     return send(res, 200, await startSession(ns, gid, { session: body.session, draft: body.draft, real: body.real === true }, me));
   }
+  if (p === "/api/chat/deploy" && m === "POST") {
+    if (!MANAGE.includes(user.role)) refuse("deploy the General Chat automation");
+    const body = await readJson(req);
+    try { return send(res, 200, await deployDraft(ns, gid, body.draft, me)); } catch (e) { if (!e.status) console.error("[chat deploy]", e.message); throw fail(e.status || 500, e.status ? e.message : "The deployment failed. Nothing was changed.", e.code); }
+  }
   if (p === "/api/chat/test-draft" && m === "POST") {
     if (!MANAGE.includes(user.role)) refuse("preview an automation draft");
     if (!gid) throw fail(409, "Connect your Discord server first.", "no_server");
@@ -175,7 +183,7 @@ async function trainingRoute({ req, res, p, m, user, ns, me }) {
 
 export async function chatRoute(ctx) {
   const { req, res, p, m, user, ns, me } = ctx;
-  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/test-draft" || p === "/api/chat/test-session" || p === "/api/chat/sop-check" || p === "/api/chat/sop") return trainingRoute(ctx);
+  if (p.startsWith("/api/chat/training") || p === "/api/chat/test" || p === "/api/chat/test-draft" || p === "/api/chat/test-session" || p === "/api/chat/sop-check" || p === "/api/chat/sop" || p === "/api/chat/deploy") return trainingRoute(ctx);
   if (p === "/api/chat/flags" && m === "GET") {
     const gid = store.get(ns, "workspace/main")?.guildId;
     return send(res, 200, gid ? listFlags(ns, gid) : { open: [], history: [] });

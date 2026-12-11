@@ -12,6 +12,8 @@ import PersonaStep from "./wizard/PersonaStep.jsx";
 import PreviewStep from "./wizard/PreviewStep.jsx";
 import FlaggingStep from "./wizard/FlaggingStep.jsx";
 import ReviewStep, { loadDraft } from "./wizard/ReviewStep.jsx";
+import { draftFromLive } from "./wizard/sopRules.js";
+import { db } from "../services/db.js";
 
 const TYPES = [
   { key: "general_chat", icon: "chat", title: "General Chat", desc: "An AI community manager that answers creators in your general chat.", ready: true },
@@ -62,7 +64,9 @@ export default function AutomationWizard() {
   // It lives in this tab's memory only: nothing is saved or switched on from the wizard until Save & deploy.
   const next = () => {
     if (!chosen?.ready || !isAdmin || !gid) return;
-    setView({ wz: { ...wz, gid, flow: 2, type, step: 2, replacesLive: liveChat } });
+    // Editing a deployed General Chat starts from what is live (rules, channels, persona, flagging), never from blank.
+    const live = type === "general_chat" && !wz?.rules ? draftFromLive(db.get("automations/" + gid)?.items?.general_chat) : null;
+    setView({ wz: { ...wz, ...live, gid, flow: 2, type, step: 2, replacesLive: liveChat } });
   };
   // Page 2 onwards (only General Chat has a setup journey so far).
   const saved = TYPES.find((t) => t.key === wz?.type);
@@ -132,7 +136,7 @@ export default function AutomationWizard() {
             <p className="muted wz-soon">{chosen.title} will get its own step-by-step setup soon. For now, set it up from the Automations page or describe it in your own words.</p>
           )}
           <div className="wz-acts">
-            {liveChat && chosen.key === "general_chat" && <p className="muted wz-hint">Your live General Chat keeps running while you set this up. It only changes when you Save &amp; deploy.</p>}
+            {liveChat && chosen.key === "general_chat" && <p className="muted wz-hint">Your live General Chat keeps running while you set this up, starting from its current rules and settings. It only changes when you Save &amp; deploy.</p>}
             <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin || !gid} title={!gid ? "Connect your Discord server first" : !isAdmin ? "Only owners and admins can set up automations" : ""} onClick={next}>Continue to Channel<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => go("automations", { wz: null })}>Cancel</button>
           </div>

@@ -96,9 +96,10 @@ export function resolveDraft(rules = [], flagging = undefined) {
     const c = r.check;
     if (!c) return;
     if (c.blocked?.length && !c.overrides?.length) return skipped.set(r.id, "refused");
-    if (c.duplicates?.some((d) => on.findIndex((x) => x.id === d.id) > -1 && on.findIndex((x) => x.id === d.id) < i)) return skipped.set(r.id, "duplicate");
-    if (c.sopDuplicates?.length && !c.overrides?.length) return skipped.set(r.id, "sop");
-    if (c.trainingDuplicates?.length && !c.overrides?.length) return skipped.set(r.id, "training");
+    // A rule already deployed (r.existing) that only repeats something stays deployed: only the user removes it.
+    if (!r.existing && c.duplicates?.some((d) => on.findIndex((x) => x.id === d.id) > -1 && on.findIndex((x) => x.id === d.id) < i)) return skipped.set(r.id, "duplicate");
+    if (!r.existing && c.sopDuplicates?.length && !c.overrides?.length) return skipped.set(r.id, "sop");
+    if (!r.existing && c.trainingDuplicates?.length && !c.overrides?.length) return skipped.set(r.id, "training");
     for (const d of c.conflicts || []) if (isOn(d.id)) pending.push({ kind: "rule", a: r.id, b: d.id });
     for (const t of c.trainingConflicts || []) if (!(r.keepOverTraining || []).includes(t.id)) pending.push({ kind: "training", a: r.id, t });
   });
@@ -115,12 +116,35 @@ export const activeOverrides = (rules, flagging) => resolveDraft(rules, flagging
 /** Which setting or rule decides an SOP instruction: { rule, byFlagging } or null. */
 export const decidedBy = (wz, id) => { const r = activeOverrides(wz.rules, wz.flagging).get(id); return r ? { rule: r, byFlagging: r.source === "flagging" } : null; };
 /** The AI part of the draft, as the backend will read it (Page 4's real preview and Save & deploy). */
-// `trainingOverrides`: active AI Training instructions the user chose to let a rule replace (to be turned off on deploy).
+// `trainingOverrides`: active AI Training instructions the user chose to let a rule replace. The Preview leaves them out;
+// Save & deploy never switches them off (live, the deployed rule takes priority where they disagree).
 export const draftAiConfig = (wz) => ({
   personality: wz.persona || "friendly", sopVersion: wz.sop || null, customRules: resolveDraft(wz.rules, wz.flagging).deploy,
   flagging: flagsOf(wz.flagging), channel: wz.channel || null, modChannel: wz.modChannel || null,
   trainingOverrides: [...new Set((wz.rules || []).filter((r) => r.on).flatMap((r) => r.keepOverTraining || []))],
 });
+
+/**
+ * A deployed General Chat (automations → general_chat) as the wizard's starting draft: its channels, persona, custom
+ * rules and the flagging choices its rules carry, so changing one setting never drops the others. Loaded rules are
+ * checked again on the Persona step like new ones, and leave the deployment only when the user removes them.
+ * Null when nothing was set up yet.
+ */
+export function draftFromLive(live) {
+  const all = (Array.isArray(live?.customRules) ? live.customRules : []).filter((r) => String(r?.text || "").trim());
+  if (!live || !(live.channel || live.enabled || all.length)) return null;
+  const key = (t) => String(t || "").trim().replace(/\s+/g, " ").toLowerCase();
+  const flagIds = new Map([...flaggingRules({ silent: true, negativeFeedback: true, pauseOnMod: false }), ...flaggingRules({ silent: false, pauseOnMod: true, wait24: false })].map((r) => [key(r.text), r.id]));
+  const has = new Set(all.map((r) => flagIds.get(key(r.text))).filter(Boolean));
+  return {
+    ...(live.channel ? { channel: live.channel } : {}), ...(live.modChat ? { modChannel: live.modChat } : {}),
+    ...(live.personality ? { persona: live.personality } : {}),
+    rules: all.filter((r) => !flagIds.has(key(r.text))).map((r, i) => ({ id: "live" + i, text: String(r.text), on: true, existing: true })),
+    // As deployed: a General Chat without the silent-flagging rule acknowledges publicly, and keeps doing so.
+    flagging: { silent: has.has("flag:silent"), negativeFeedback: has.has("flag:negative"), pauseOnMod: !has.has("flag:nopause"), wait24: !has.has("flag:nowait") },
+    fromLive: true,
+  };
+}
 
 /** The public line the live AI posts when it hands a genuine question to the team (SOP "ack"). */
 export const ackText = (spanish) => (spanish ? "Todavía no tengo eso confirmado. Lo he pasado al equipo." : "I don’t have that confirmed yet. I’ve flagged it for the team.");

@@ -438,3 +438,9 @@
 .wz-pv-diag ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .wz-pv-diag li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wz-pv-diag .wz-dc-dec { margin: 0; background: var(--color-primary-tint); color: var(--color-text, #222); }
+
+/* Review & Deploy: what stays the same, Preview vs live, and the deploy confirmation. */
+.wz-rv-keeps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.wz-rv-keeps li { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 10px; font-size: var(--text-body-sm); }
+.wz-rv-keeps li span { color: var(--color-text-muted, inherit); }
+.wz-warn { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; font-size: var(--text-body-sm); color: var(--color-warning-text, #8a5a00); }

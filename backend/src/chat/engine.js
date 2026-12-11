@@ -32,6 +32,7 @@ import { learnable, onModMessage, standing } from "./assist.js";
 import { dropSignal, dueGuilds, reviseSignal, runBatch, submitSignal } from "../intelligence/observe.js";
 import { heard, phrases } from "./training.js";
 import { learn, maintain, maintainable } from "./learn.js";
+import { learningOn } from "../rollout.js";
 import { isOverridden } from "./sop.js";
 import { withDraft } from "./draft.js";
 
@@ -118,7 +119,8 @@ export async function onMessage(ns, g, d) {
   if (team) {
     chatDb.markTeam(ns, row.id);
     // A team member replying to or mentioning a creator is handling them: the AI steps back (think, below).
-    for (const u of [ref?.author, ...(d.mentions || [])]) if (u?.id && !u.bot && u.id !== d.author.id && u.id !== meId) chatDb.hold(ns, row.channel, u.id, d.author.id, row.at);
+    // The live hand-off starts in the rollout's test workspaces only (rollout.js).
+    if (learningOn(ns)) for (const u of [ref?.author, ...(d.mentions || [])]) if (u?.id && !u.bot && u.id !== d.author.id && u.id !== meId) chatDb.hold(ns, row.channel, u.id, d.author.id, row.at);
   }
 
   // A moderator answering in the chat, mention or not: kept for the next learning batch with what led up to it.
@@ -315,7 +317,7 @@ async function think(row) {
   // Moderator priority (SOP "moderators", engine-enforced as in the Preview): a creator a team member replied to or
   // mentioned is left to them, for 24 hours ("wait24"; with no limit when a brand rule changes it). A message the
   // automatic checks found urgent still goes to the AI, so a safety flag is never skipped.
-  const handled = isOverridden(s, "moderators") ? new Set() : chatDb.heldSince(ns, row.channel_id, isOverridden(s, "wait24") ? 0 : snapshot - 24 * 3600_000);
+  const handled = !learningOn(ns) || isOverridden(s, "moderators") ? new Set() : chatDb.heldSince(ns, row.channel_id, isOverridden(s, "wait24") ? 0 : snapshot - 24 * 3600_000);
   const all = fresh.filter((m) => m.who === 0 && TRIGGERS.has(m.kind));
   const triggers = all.filter((m) => m.kind === "urgent" || !handled.has(m.author_id));
   if (all.length && !triggers.length) return end("cancelled", "a moderator is handling this conversation", snapshot);
@@ -519,14 +521,14 @@ export async function tick() {
     // Linked moderator cases are never left waiting on a case that was decided or has stayed open too long.
     jobs.push(releaseStaleLinks(now).catch((e) => console.error("[chat flags]", e.message)));
     for (const w of maintainable()) {
-      if (botReady(w.ns)) jobs.push(inWorkspace(w.ns, () => maintain(w.ns, w.guild_id, { now })).catch((e) => console.error("[chat maintenance]", e.message)));
+      if (botReady(w.ns) && learningOn(w.ns)) jobs.push(inWorkspace(w.ns, () => maintain(w.ns, w.guild_id, { now })).catch((e) => console.error("[chat maintenance]", e.message)));
     }
   }
   // Learning from the team's conversations: a database check each minute; an AI call only when a batch is due.
   if (now - observeTick > 60_000 * SCALE) {
     observeTick = now;
     for (const w of dueGuilds(now)) {
-      if (botReady(w.ns)) jobs.push(inWorkspace(w.ns, () => runBatch(w.ns, w.gid, now)).catch((e) => console.error("[chat observe]", e.message)));
+      if (botReady(w.ns) && learningOn(w.ns)) jobs.push(inWorkspace(w.ns, () => runBatch(w.ns, w.gid, now)).catch((e) => console.error("[chat observe]", e.message)));
     }
   }
   if (now - reviewTick > 20_000 * SCALE) {

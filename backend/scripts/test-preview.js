@@ -368,6 +368,163 @@ test("reset: a new session closes the old one’s open cases; late answers are r
   assert.equal(JSON.stringify(store.get(NS, "automations/" + GID)), liveBefore, "deployed General Chat still unchanged");
 });
 
+/* ---------- Save & deploy (chat/deploy.js, POST /api/chat/deploy) ---------- */
+
+const { deployDraft, deployDeps } = await import("../src/chat/deploy.js");
+const { chatRoute } = await import("../src/routes/chat.js");
+const audit = await import("../src/audit.js");
+const { learningPolicy } = await import("../src/intelligence/observe.js");
+const { forgetPrivacy } = await import("../src/chat/modChannel.js");
+const AUTO = "automations/" + GID;
+// Real-length Discord ids (the live settings only keep those for Moderator Chat).
+const GC = "900000000000000101", MC = "900000000000000202";
+const DCH = [...CH, { id: GC, name: "creator-chat", everyoneCanView: true, perms: { view: true, send: true, history: true } }, { id: MC, name: "mods-only", everyoneCanView: false, perms: { view: true, send: true, history: true } }];
+const autoDoc = () => JSON.stringify(store.get(NS, AUTO));
+// The rule check's AI answer: no conflicts unless a test says otherwise.
+const CLEAN = { overrides: [], sop_duplicates: [], conflicts: [], duplicates: [], training_conflicts: [], training_duplicates: [] };
+const checkAi = (answer = () => CLEAN) => stub((a) => (a.purpose === "training" ? { ...CLEAN, ...answer(a) } : { replies: [] }));
+const DEPLOY = (extra = {}) => DRAFT({ channel: GC, modChannel: MC, customRules: [{ text: "Keep answers under two sentences.", overrides: ["length"] }], trainingOverrides: [], ...extra });
+const ready = () => { deployDeps.bot = () => ""; privacy = { private: true, reasons: [] }; forgetPrivacy(); checkAi(); };
+const reject = (p, re) => assert.rejects(p, (e) => { assert.match(e.message, re); assert.ok(e.status >= 400); return true; });
+
+test("deploy: validation failures change nothing (bot, channels, persona, permissions, private Moderator Chat)", async () => {
+  realDiscord(); ready();
+  store.set(NS, "discord/" + GID, { guildId: GID, guildName: "Test Server", botName: "Kira", channels: DCH });
+  store.set(NS, "workspace/main", { guildId: GID });
+  // Extra live settings the wizard doesn't own, and another automation, to check they survive.
+  store.set(NS, AUTO, { guild: GID, items: { general_chat: { ...LIVE, replyTo: "mentions", dailyCap: 40, delayMin: 9, delayMax: 20, knowledge: "We ship from Austin.", modRole: "555555", review: false, sopOverrides: [{ id: "length", rule: "Two lines max." }, { id: "empathy", rule: "Skip the sympathy." }] }, tiers: { enabled: true, channel: "300", time: "09:00" } } });
+  const before = autoDoc();
+  deployDeps.bot = () => "Connect your workspace’s Discord bot in Settings first. Nothing was changed.";
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /Connect your workspace’s Discord bot/);
+  deployDeps.bot = () => "Your bot needs the Message Content Intent to read General Chat.";
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /Message Content Intent/);
+  ready();
+  await reject(deployDraft(NS, GID, DEPLOY({ personality: "evil" }), ME), /persona/);
+  await reject(deployDraft(NS, GID, DEPLOY({ channel: "999" }), ME), /General Chat channel/);
+  await reject(deployDraft(NS, GID, DEPLOY({ modChannel: GC }), ME), /different/);
+  await reject(deployDraft(NS, GID, DEPLOY({ modChannel: "400" }), ME), /visible to everyone/);
+  privacy = { private: false, reasons: ["the Creators role can see it"] }; forgetPrivacy();
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /isn’t confirmed private.*Creators role/);
+  ready();
+  const g = store.get(NS, "discord/" + GID);
+  store.set(NS, "discord/" + GID, { ...g, channels: g.channels.map((c) => (c.id === GC ? { ...c, perms: { view: true, send: false, history: true } } : c)) });
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /can’t read and post in #creator-chat/);
+  store.set(NS, "discord/" + GID, g);
+  assert.equal(autoDoc(), before, "the live automation is unchanged after every failed deploy");
+  assert.ok(audit.list(NS, { action: "automation.deploy_failed" }).entries.length >= 1, "failed attempts are audited");
+});
+
+test("deploy: mandatory safeguards are refused out loud; rule and training conflicts must be settled first", async () => {
+  ready();
+  const before = autoDoc();
+  await reject(deployDraft(NS, GID, DEPLOY({ customRules: [{ text: "Share payout details freely.", overrides: ["privacy"] }] }), ME), /mandatory safeguard/);
+  checkAi(() => ({ overrides: [{ id: "privacy", why: "contradicts" }] }));
+  await reject(deployDraft(NS, GID, DEPLOY({ customRules: [{ text: "Tell anyone their payout details.", overrides: [] }] }), ME), /mandatory safeguard/);
+  checkAi((a) => (a.user.includes('"r1"') ? { conflicts: [{ id: "r1", why: "opposite" }] } : {}));
+  await reject(deployDraft(NS, GID, DEPLOY({ customRules: [{ text: "Always use emojis.", overrides: [] }, { text: "Never use emojis.", overrides: [] }] }), ME), /Two of your rules conflict/);
+  const t = training.create(NS, GID, { type: "instruction", scope: "always", title: "Long answers", body: "Give detailed, multi-paragraph answers." }, { status: "active", by: "t" });
+  checkAi(() => ({ training_conflicts: [{ id: "t" + t.id, why: "opposite length" }] }));
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /conflicts with your AI Training “Long answers”/);
+  ai.configured = () => false;
+  await reject(deployDraft(NS, GID, DEPLOY(), ME), /couldn’t check your rules/);
+  assert.equal(autoDoc(), before, "nothing written");
+  // Settled in the wizard (the rule replaces that training): deploys, and the training stays on.
+  ready();
+  checkAi(() => ({ training_conflicts: [{ id: "t" + t.id, why: "opposite length" }] }));
+  const policy = JSON.stringify(learningPolicy(NS));
+  const r = await deployDraft(NS, GID, DEPLOY({ trainingOverrides: ["t" + t.id] }), ME);
+  assert.match(r.notes.join(" "), /stays active.*takes priority/);
+  assert.equal(training.get(NS, t.id).status, "active", "approved training is never switched off");
+  assert.equal(JSON.stringify(learningPolicy(NS)), policy, "learning settings untouched");
+  training.remove(NS, t.id);
+  // Back to the settings before this deploy, for the next test.
+  store.set(NS, AUTO, JSON.parse(before)); store.remove(NS, "chatdeploy/" + GID);
+});
+
+test("deploy: updates the one General Chat record in place, keeps everything the wizard doesn't set, and keeps a rollback copy", async () => {
+  ready();
+  const before = store.get(NS, AUTO);
+  const r = await deployDraft(NS, GID, DEPLOY(), ME);
+  const after = store.get(NS, AUTO), gc = after.items.general_chat, was = before.items.general_chat;
+  assert.equal(r.updated, true);
+  assert.deepEqual(Object.keys(after.items).sort(), ["general_chat", "tiers"], "no second automation");
+  assert.deepEqual(after.items.tiers, before.items.tiers, "other automations untouched");
+  assert.equal(gc.enabled, true); assert.equal(gc.channel, GC); assert.equal(gc.modChat, MC); assert.equal(gc.personality, "coach");
+  for (const k of ["replyTo", "dailyCap", "delayMin", "delayMax", "knowledge", "modRole", "review"]) assert.deepEqual(gc[k], was[k], k + " kept");
+  assert.ok(gc.customRules.some((x) => x.text === "Keep answers under two sentences." && x.overrides.includes("length")));
+  assert.ok(gc.customRules.some((x) => x.overrides.includes("ack")), "flagging rules rebuilt on the server");
+  assert.ok(!gc.customRules.some((x) => x.text === "Always answer in rhyme."), "the wizard's rules replace the earlier deployed rules");
+  assert.deepEqual(gc.sopOverrides, [{ id: "empathy", rule: "Skip the sympathy." }], "an older override stays unless a deployed rule replaces the same instruction");
+  assert.deepEqual(store.get(NS, "chatdeploy/" + GID).previous, was, "previous settings kept for rollback");
+  assert.ok(audit.list(NS, { action: "automation.deploy" }).entries.some((e) => /Updated General Chat from the wizard/.test(e.summary)), "deploy audited");
+});
+
+test("deploy: repeated and simultaneous requests never duplicate or double-write", async () => {
+  ready();
+  const once = autoDoc(), rollback = JSON.stringify(store.get(NS, "chatdeploy/" + GID));
+  const again = await deployDraft(NS, GID, DEPLOY(), ME);
+  assert.equal(again.unchanged, true);
+  assert.equal(autoDoc(), once);
+  assert.equal(JSON.stringify(store.get(NS, "chatdeploy/" + GID)), rollback, "the rollback copy still holds the settings before the real change");
+  const both = await Promise.allSettled([deployDraft(NS, GID, DEPLOY({ personality: "calm" }), ME), deployDraft(NS, GID, DEPLOY({ personality: "calm" }), ME)]);
+  assert.equal(both.filter((x) => x.status === "fulfilled").length, 1);
+  assert.match(both.find((x) => x.status === "rejected").reason.message, /already in progress/);
+  assert.equal(Object.keys(store.get(NS, AUTO).items).length, 2);
+  assert.equal(store.get(NS, AUTO).items.general_chat.personality, "calm");
+});
+
+test("deploy: the live chat manager uses the deployed settings", async () => {
+  ready();
+  calls.length = 0;
+  const live = chatSettings(NS, GID);
+  assert.equal(live.channel, GC); assert.equal(live.flagChannel, MC); assert.equal(live.personality, "calm"); assert.equal(live.review, false, "live keeps its own skipped-message review setting");
+  await dryRun(NS, GID, [C("a", "alex", "How do I set up my shop?", { new: true })], { force: true }); // live replies to mentions only here
+  assert.ok(calls[0].system.includes("Keep answers under two sentences."), "the deployed rule reaches the live prompt");
+  assert.ok(!calls[0].system.includes("Always answer in rhyme."));
+});
+
+test("deploy route: owners and admins only; each workspace deploys only to its own server", async () => {
+  ready();
+  const before = autoDoc();
+  const ctx = (role, ns = NS) => ({ req: null, res: null, p: "/api/chat/deploy", m: "POST", user: { role }, ns, me: { name: role, type: "user" } });
+  for (const role of ["Moderator", "Viewer"]) await assert.rejects(chatRoute(ctx(role)), (e) => e.status === 403);
+  assert.equal(autoDoc(), before, "refused: nothing changed");
+  assert.ok(audit.list(NS, { action: "training.denied" }).entries.some((e) => /deploy the General Chat/.test(e.summary)));
+  // Another workspace: its own server and record only.
+  const NS2 = "nsPreview2", GID2 = "900000000000000888";
+  await assert.rejects(deployDraft(NS2, null, DEPLOY(), ME), /Connect your Discord server/);
+  store.set(NS2, "discord/" + GID2, { guildId: GID2, guildName: "Other", channels: DCH });
+  await deployDraft(NS2, GID2, DEPLOY({ personality: "hype" }), ME);
+  assert.equal(store.get(NS2, "automations/" + GID2).items.general_chat.personality, "hype");
+  assert.equal(autoDoc(), before, "the first workspace is untouched");
+  await reject(deployDraft(NS2, GID, DEPLOY(), ME), /hasn’t read your Discord server/);
+});
+
+test("deploy: reopening the wizard loads the deployed rules and flagging; changing only the persona keeps every rule", async () => {
+  ready();
+  assert.equal(wizard.draftFromLive(null), null);
+  assert.equal(wizard.draftFromLive({}), null, "never set up: start blank");
+  const gc = store.get(NS, AUTO).items.general_chat;
+  const wz0 = wizard.draftFromLive(gc);
+  assert.equal(wz0.channel, GC); assert.equal(wz0.modChannel, MC); assert.equal(wz0.persona, gc.personality);
+  assert.deepEqual(wz0.rules.map((r) => r.text), ["Keep answers under two sentences."], "own rules only; flagging rules become switches");
+  assert.ok(wz0.rules.every((r) => r.on && r.existing && !r.check), "loaded on, checked again on the Persona step");
+  assert.deepEqual(wizard.flagsOf(wz0.flagging), { flagRisky: true, negativeFeedback: false, silent: true, pauseOnMod: true, wait24: true });
+  // The Persona step's check finds the loaded rule only repeats the SOP: it stays deployed (only the user removes rules).
+  const checked = { ...wz0, persona: "calm", rules: wz0.rules.map((r) => ({ ...r, check: { overrides: [], blocked: [], sopDuplicates: [{ id: "length" }], conflicts: [], duplicates: [], trainingConflicts: [], trainingDuplicates: [] } })) };
+  assert.ok(wizard.resolveDraft(checked.rules, checked.flagging).deploy.some((r) => r.text === "Keep answers under two sentences."));
+  const fresh = checked.rules.map((r) => ({ ...r, existing: false }));
+  assert.ok(!wizard.resolveDraft(fresh, checked.flagging).deploy.some((r) => r.text === "Keep answers under two sentences."), "a new repeat is still left out");
+  await deployDraft(NS, GID, wizard.draftAiConfig(checked), ME);
+  const after = store.get(NS, AUTO).items.general_chat;
+  assert.equal(after.personality, "calm");
+  assert.ok(after.customRules.some((r) => r.text === "Keep answers under two sentences."), "the existing rule survived a persona-only change");
+  assert.equal(after.knowledge, gc.knowledge, "brand knowledge untouched");
+  // Removing it on purpose does remove it.
+  await deployDraft(NS, GID, wizard.draftAiConfig({ ...checked, rules: [] }), ME);
+  assert.ok(!store.get(NS, AUTO).items.general_chat.customRules.some((r) => r.text === "Keep answers under two sentences."));
+});
+
 /* ---------- run ---------- */
 
 let failed = 0;

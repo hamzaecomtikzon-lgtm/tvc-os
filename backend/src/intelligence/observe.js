@@ -26,6 +26,7 @@ import { SCALE } from "../chat/settings.js";
 import * as training from "../chat/training.js";
 import { observeConversations, suggest } from "../chat/teach.js";
 import { checkContext } from "./context.js";
+import { learningOn } from "../rollout.js";
 
 sql.exec(`
   CREATE TABLE IF NOT EXISTS learning_signals (
@@ -71,6 +72,7 @@ const q = {
  * `context` the few messages before it, `[{ id, from, role: member|moderator|bot, text, at }]`. No AI call.
  */
 export function submitSignal(ns, gid, { source, thread, ref, author, authorId = "", authority, text, context = [], at = Date.now() }) {
+  if (!learningOn(ns)) return false; // continuous learning starts in the rollout's test workspaces only (rollout.js)
   if (!SOURCES.includes(source) || !["manager", "moderator"].includes(authority) || !ref || !String(text || "").trim()) return false;
   const ctx = context.slice(-6).map((m) => ({ id: String(m.id), from: String(m.from || "").slice(0, 60), authorId: String(m.authorId || ""), role: ["moderator", "bot"].includes(m.role) ? m.role : "member", text: String(m.text || "").slice(0, 400), at: Number(m.at) || at }));
   return q.add.run(ns, gid, source, String(thread), String(ref), String(author || "A moderator").slice(0, 80), authority, String(text).slice(0, 800), JSON.stringify(ctx), at, Date.now(), String(authorId || "")).changes === 1;

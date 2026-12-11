@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../context/app.js";
 import { db } from "../services/db.js";
 import { AUTOS, BUILDABLE, MENTIONS, NO_CHANNEL_OK, WEEKDAYS, daysTimeText, scheduleText } from "../lib/constants.js";
@@ -115,7 +115,15 @@ function Editor({ a, close }) {
   const { autos, cfg, chName, saveAutos, toast, conn } = useApp();
   const isChat = a.key === "general_chat";
   const [s, setS] = useState(autos[a.key]);
-  const set = (patch) => setS((x) => ({ ...x, ...patch }));
+  // Only the fields changed in this drawer are saved, onto the settings as they are when saving. A change made
+  // elsewhere meanwhile (the wizard's Save & deploy, another tab) shows here at once and is never overwritten.
+  const touched = useRef(new Set());
+  const set = (patch) => { for (const k of Object.keys(patch)) touched.current.add(k); setS((x) => ({ ...x, ...patch })); };
+  const latest = JSON.stringify(autos[a.key] || {});
+  useEffect(() => {
+    const now = JSON.parse(latest);
+    setS((x) => { const next = { ...now }; for (const k of touched.current) next[k] = x[k]; return next; });
+  }, [latest]);
   const scheduled = BUILDABLE.includes(a.key);
   const isTiers = a.key === "tiers";
   const isSamples = a.key === "samples";
@@ -131,7 +139,8 @@ function Editor({ a, close }) {
       if (t.some((x) => !String(x.name || "").trim())) return toast("Give every tier a name.");
       if (new Set(t.map((x) => Number(x.min) || 0)).size !== t.length) return toast("Two tiers can’t start at the same GMV.");
     }
-    if (await saveAutos({ ...autos, [a.key]: s })) {
+    const mine = Object.fromEntries([...touched.current].map((k) => [k, s[k]]));
+    if (await saveAutos({ ...autos, [a.key]: { ...autos[a.key], ...mine } })) {
       toast(a.name + " saved");
       close();
     }

@@ -71,6 +71,12 @@ export async function publicRoute({ req, res, url, p, m }) {
     await inWorkspace(via, () => onEvent(type, data, via));
     return send(res, 200, {});
   }
+  // Tests list the workspaces they create in the rollout allowlist (rollout.js), as KREO_LEARNING_WORKSPACES does in production.
+  if (process.env.KREO_TEST_EVENTS === "1" && p === "/api/_test/rollout" && m === "POST") {
+    const { workspaces } = await readJson(req);
+    process.env.KREO_LEARNING_WORKSPACES = (Array.isArray(workspaces) ? workspaces : []).join(",");
+    return send(res, 200, {});
+  }
   if (process.env.KREO_TEST_EVENTS === "1" && p === "/api/_test/kreo-event" && m === "POST") {
     const { type, data } = await readJson(req);
     await onKreoEvent(type, data);

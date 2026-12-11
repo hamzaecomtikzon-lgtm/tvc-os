@@ -85,11 +85,14 @@ const dir = mkdtempSync(join(tmpdir(), "kreo-chat-test-"));
 const DB = join(dir, "kreo.db");
 const backendDir = fileURLToPath(new URL("..", import.meta.url));
 const procs = [];
+// Workspaces in the rollout allowlist (KREO_LEARNING_WORKSPACES): every test workspace unless made with { learning: false }.
+const rolloutList = [];
+const setRollout = (port) => fetch(`http://127.0.0.1:${port}/api/_test/rollout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspaces: rolloutList }) }).then((r) => assert.equal(r.status, 200));
 async function startBackend(port) {
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/server.js"], {
     cwd: backendDir, stdio: ["ignore", "pipe", "pipe"],
     env: {
-      ...process.env, PORT: String(port), DATABASE_FILE: DB, KREO_SECRET_KEY: "test-secret", KREO_TEST_EVENTS: "1", CHAT_DELAY_SCALE: "0.01",
+      ...process.env, PORT: String(port), DATABASE_FILE: DB, KREO_SECRET_KEY: "test-secret", KREO_TEST_EVENTS: "1", CHAT_DELAY_SCALE: "0.01", KREO_LEARNING_WORKSPACES: rolloutList.join(","),
       DISCORD_API_BASE: `http://127.0.0.1:${discordServer.address().port}/api/v10`, DISCORD_GATEWAY_URL: "", DISCORD_BOT_TOKEN: "", KREO_DISCORD_BOT_TOKEN: "",
       ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: `http://127.0.0.1:${aiServer.address().port}`, ANTHROPIC_CHAT_MODEL: "", CRUVA_API_KEY: "", BILLING_PROVIDER: "none",
     },
@@ -117,7 +120,7 @@ function session(port) {
 const CHAT = "200000000000000001", MOD = "200000000000000002";
 let wsN = 0;
 /** Sign up an owner, connect a bot, pick the server, finish setup and switch the chat manager on. */
-async function makeWorkspace(port, { chat = { replyTo: "questions", dailyCap: 300, escalate: "refunds, payment", voice: "" } } = {}) {
+async function makeWorkspace(port, { chat = { replyTo: "questions", dailyCap: 300, escalate: "refunds, payment", voice: "" }, learning = true } = {}) {
   const n = ++wsN;
   const token = `${"A".repeat(23)}${n}.BBBBBB.${"C".repeat(27)}`;
   const gid = `30000000000000000${n}`, botId = `40000000000000000${n}`;
@@ -128,6 +131,7 @@ async function makeWorkspace(port, { chat = { replyTo: "questions", dailyCap: 30
   const up = await owner.call("POST", "/auth/signup", { name: "Owner " + n, brand: "Brand " + n, email: `owner${n}@test.co`, password: "password123" });
   assert.equal(up.status, 200, JSON.stringify(up.body));
   const ns = up.body.user.workspace;
+  if (learning) { rolloutList.push(ns); await setRollout(port); }
   assert.equal((await owner.call("PUT", "/bot", { token })).status, 200);
   const sync = await owner.call("POST", "/requests", { type: "sync", payload: {}, wait: true });
   assert.equal(sync.body.status, "done", JSON.stringify(sync.body));
@@ -1797,6 +1801,27 @@ test("live moderator priority: a creator a moderator is helping is left to them;
   const q3 = await say(PORT, L, y, "how long do samples take to arrive?");
   await until(() => inChat(L).some((m) => m.ref === q3.id), 6000, "another creator is still answered");
   await settled(L);
+});
+
+test("rollout: a workspace outside KREO_LEARNING_WORKSPACES keeps the earlier behaviour (no live hand-off, no conversation learning); safety still applies", async () => {
+  const N = await makeWorkspace(PORT, { learning: false });
+  await sleep(5200); // the new workspace's bot comes online
+  ai.handler = null;
+  const x = member("Noa"), staff = member("Max");
+  const q1 = await say(PORT, N, x, "how do I join the affiliate program?");
+  await until(() => inChat(N).some((m) => m.ref === q1.id), 6000, "the first answer");
+  await settled(N);
+  await say(PORT, N, staff, "Noa the affiliate steps are pinned in the creators channel, take a look", { roles: [STAFF], ref: q1 });
+  await sleep(300);
+  const q2 = await say(PORT, N, x, "also how long do samples take to arrive?");
+  await until(() => inChat(N).some((m) => m.ref === q2.id), 6000, "still answered: the new hand-off is off here");
+  await settled(N);
+  assert.equal(query("SELECT COUNT(*) AS n FROM chat_holds WHERE ns = ?", N.ns)[0].n, 0, "no hand-off holds");
+  assert.equal(query("SELECT COUNT(*) AS n FROM learning_signals WHERE ns = ?", N.ns)[0].n, 0, "no conversation learning");
+  assert.ok(query("SELECT COUNT(*) AS n FROM learning_signals WHERE ns = ?", L.ns)[0].n + query("SELECT COUNT(*) AS n FROM chat_holds WHERE ns = ?", L.ns)[0].n > 0, "while the listed workspace has both");
+  // Mandatory protections are not part of the rollout: a scam is still flagged at once.
+  const scam = await say(PORT, N, member("Zed"), "@everyone FREE NITRO giveaway, claim your prize here https://discord.gg/abc123", { everyone: true });
+  await until(() => query("SELECT 1 FROM chat_flags WHERE ns = ? AND message_id = ?", N.ns, scam.id).length, 6000, "the scam flag");
 });
 
 test("a linked case gets its own alert when its original stays open too long; alert edits re-check privacy first", async () => {
