@@ -92,6 +92,9 @@ function Flag({ f, canEdit, decide, instruct }) {
         <div className="meta" style={{ marginTop: 0 }}><span className={"pill " + cls}>{label}</span><span className="pill line">{f.categoryLabel}</span>{f.source === "rules" && <span className="pill line">Caught by rules</span>}</div>
         <h3>{f.user.name} <span className="muted" style={{ fontWeight: 400 }}>@{f.user.username}</span></h3>
         <p className="muted" style={{ fontSize: "var(--text-small)" }}>Discord ID {f.user.id} · #{f.channelName || "general chat"} · {fmtTime(f.createdAt)} · <a href={f.messageUrl} target="_blank" rel="noopener noreferrer">Open in Discord <Ico name="external" /></a></p>
+        {f.relatedTo && <div className="hint" style={{ margin: "10px 0" }}><Ico name="chat" /><div><b>Same question as case #{f.relatedTo}.</b> No separate alert was posted: the answer given there can answer this member too.</div></div>}
+        {f.releasedFrom && <div className="hint" style={{ margin: "10px 0" }}><Ico name="chat" /><div><b>Was waiting on case #{f.releasedFrom}.</b> That case was handled, so this member’s question is its own case again{f.suggestion ? ", with the answer sent there as the suggested reply" : ""}.</div></div>}
+        {f.alertError && <div className="hint warn" style={{ margin: "10px 0" }}><Ico name="shield" /><div><b>Not posted in the Moderator Chat.</b> {f.alertError} The case is safe here: handle it from this page.</div></div>}
         <blockquote className="flag-q">{f.content}</blockquote>
         <p style={{ fontSize: "var(--text-small)", marginTop: 10 }}><b>Why it was flagged:</b> {f.reason}</p>
         {f.actionHint && <p style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>Recommended action:</b> {f.actionHint}</p>}

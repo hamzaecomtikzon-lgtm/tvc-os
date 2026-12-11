@@ -130,23 +130,44 @@ const client = {
   /**
    * Is this channel really private to moderators? Read fresh from Discord: every role that can see it (through
    * @everyone, the role itself and the channel’s overwrites) must have moderator powers, and every member given
-   * access individually must be the bot, the owner or a moderator. `{ private, reasons }`; anything that can’t be
-   * checked counts against it.
+   * access individually must be the bot, the owner or a moderator, and no bot other than this workspace's own may
+   * see it (through its integration role, an individual permission, a moderator role or Administrator).
+   * `{ private, reasons }`; anything that can’t be checked counts against it.
    */
   async channelPrivacy(guildId, channelId) {
     const [g, c, bot] = await Promise.all([call("GET", "/guilds/" + guildId), call("GET", "/channels/" + channelId), call("GET", "/users/@me")]);
     if (c.guild_id !== guildId) return { private: false, reasons: ["That channel belongs to another server."] };
     const isMod = (perm) => Boolean(perm & MOD_PERMS);
     const reasons = [];
-    for (const r of g.roles.filter((x) => !x.managed && roleCanView(g, x, c) && !isMod(BigInt(x.permissions)))) reasons.push(r.id === g.id ? "@everyone can see it" : `the ${r.name || "unnamed"} role can see it`);
-    const members = (c.permission_overwrites || []).filter((o) => o.type === 1 && BigInt(o.allow || 0) & PERM.VIEW && o.id !== bot.id && o.id !== g.owner_id).slice(0, 25);
+    const others = new Map(); // bot user id → name: bots other than this workspace's own that can see the channel
+    // People: every role that can see it must be a moderator role. A bot's own integration role is checked as that bot.
+    for (const r of g.roles.filter((x) => !x.tags?.bot_id && roleCanView(g, x, c) && !isMod(BigInt(x.permissions)))) reasons.push(r.id === g.id ? "@everyone can see it" : `the ${r.name || "unnamed"} role can see it`);
+    for (const r of g.roles.filter((x) => x.tags?.bot_id && x.tags.bot_id !== bot.id && roleCanView(g, x, c))) others.set(r.tags.bot_id, r.name || "another");
+    const individual = (c.permission_overwrites || []).filter((o) => o.type === 1 && BigInt(o.allow || 0) & PERM.VIEW && o.id !== bot.id && o.id !== g.owner_id);
+    // Only the first 25 are looked up; any beyond them are unchecked, so the channel isn't confirmed private.
+    if (individual.length > 25) reasons.push(`${individual.length} members have individual access, too many to check`);
+    const members = individual.slice(0, 25);
     const roles = new Map(g.roles.map((r) => [r.id, BigInt(r.permissions)]));
     for (const o of members) {
       const m = await call("GET", `/guilds/${guildId}/members/${o.id}`).catch(() => null);
       if (!m) { reasons.push("a member with individual access couldn’t be checked"); continue; }
       const p = (m.roles || []).reduce((acc, id) => acc | (roles.get(id) || 0n), roles.get(g.id) || 0n);
-      if (!m.user?.bot && !isMod(p)) reasons.push(`${m.nick || m.user?.global_name || m.user?.username || "a member"} has individual access`);
+      if (m.user?.bot) others.set(m.user.id, m.nick || m.user.global_name || m.user.username || "another");
+      else if (!isMod(p)) reasons.push(`${m.nick || m.user?.global_name || m.user?.username || "a member"} has individual access`);
     }
+    // Bots can also see it through a moderator role or Administrator. Only the workspace's own bot is trusted:
+    // finding the others needs the member list (the Server Members intent); without it, privacy can't be confirmed.
+    let after = "0", complete = false;
+    for (let page = 0; page < 10; page++) {
+      const list = await call("GET", `/guilds/${guildId}/members?limit=1000&after=${after}`).catch(() => null);
+      if (!Array.isArray(list)) { reasons.push("KREO couldn’t check which other bots can see it (turn on the Server Members intent for your bot)"); break; }
+      for (const m of list) if (m.user?.bot && m.user.id !== bot.id && permsIn(g, m, c) & PERM.VIEW) others.set(m.user.id, m.nick || m.user.global_name || m.user.username || "another");
+      if (list.length < 1000) { complete = true; break; }
+      after = list.at(-1).user.id;
+    }
+    // A list cut off at 10,000 members leaves bots unchecked: not confirmed private.
+    if (!complete && !reasons.some((x) => x.includes("Server Members intent"))) reasons.push("the server has too many members for KREO to check every bot");
+    for (const name of [...others.values()].slice(0, 5)) reasons.push(`the ${name} bot can see it`);
     return { private: reasons.length === 0, reasons };
   },
 

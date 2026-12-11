@@ -70,15 +70,31 @@ sql.exec(`
 try { sql.exec("ALTER TABLE chat_flags ADD COLUMN topic TEXT"); } catch { /* already there */ }
 // Added for natural moderator requests: the AI’s own question to the moderators ("Daniel is asking … can you confirm …").
 try { sql.exec("ALTER TABLE chat_flags ADD COLUMN ask TEXT"); } catch { /* already there */ }
+// Why the alert wasn't posted in the Moderator Chat (not confirmed private, or Discord refused): the case stays in Approvals.
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN alert_error TEXT"); } catch { /* already there */ }
+// A general question another open case already asks the moderators about (that case's id): no second request.
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN related_to INTEGER"); } catch { /* already there */ }
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN shared INTEGER NOT NULL DEFAULT 0"); } catch { /* already there */ }
+try { sql.exec("ALTER TABLE chat_flags ADD COLUMN released_from INTEGER"); } catch { /* already there */ }
+try { sql.exec("ALTER TABLE chat_messages ADD COLUMN team INTEGER NOT NULL DEFAULT 0"); } catch { /* already there */ }
+// Moderator hand-off (SOP "moderators" / "wait24"): a creator a team member replied to or mentioned, and when.
+// Kept apart from the messages, which are only kept for a few hours.
+sql.exec("CREATE TABLE IF NOT EXISTS chat_holds (ns TEXT NOT NULL, channel_id TEXT NOT NULL, user_id TEXT NOT NULL, by_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ns, channel_id, user_id))");
 
 const OPEN = "('waiting', 'thinking', 'typing', 'sending')";
 const q = {
-  addMsg: sql.prepare("INSERT OR IGNORE INTO chat_messages (ns, message_id, channel_id, author_id, author_name, username, who, content, reply_to, reply_name, kind, signals, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+  hold: sql.prepare("INSERT INTO chat_holds (ns, channel_id, user_id, by_id, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (ns, channel_id, user_id) DO UPDATE SET by_id = excluded.by_id, at = MAX(at, excluded.at)"),
+  held: sql.prepare("SELECT user_id FROM chat_holds WHERE ns = ? AND channel_id = ? AND at >= ?"),
+  holdPrune: sql.prepare("DELETE FROM chat_holds WHERE at < ?"),
+  staleLinks: sql.prepare("SELECT l.ns, l.id, l.related_to FROM chat_flags l JOIN chat_flags o ON o.ns = l.ns AND o.id = l.related_to WHERE l.status = 'open' AND (o.status NOT IN ('open', 'deciding') OR o.created_at < ?) LIMIT 50"),
+  markTeam: sql.prepare("UPDATE chat_messages SET team = 1 WHERE ns = ? AND message_id = ?"),
+  addMsg: sql.prepare("INSERT OR IGNORE INTO chat_messages (ns, message_id, channel_id, author_id, author_name, username, who, content, reply_to, reply_name, kind, signals, at, team) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
   editMsg: sql.prepare("UPDATE chat_messages SET content = ? WHERE ns = ? AND message_id = ?"),
   delMsg: sql.prepare("DELETE FROM chat_messages WHERE ns = ? AND message_id = ?"),
   msg: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND message_id = ?"),
   recent: sql.prepare("SELECT * FROM (SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND at >= ? ORDER BY at DESC, message_id DESC LIMIT ?) ORDER BY at, message_id"),
-  since: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND at > ? ORDER BY at, message_id"),
+  // seq: the storage order (rowid), which says what a decision had already read; a message's own time can't (see followUp).
+  since: sql.prepare("SELECT rowid AS seq, * FROM chat_messages WHERE ns = ? AND channel_id = ? AND at > ? ORDER BY at, message_id"),
   talkChannels: sql.prepare("SELECT DISTINCT ns, channel_id FROM chat_messages WHERE who = 0 AND kind = 'talk' AND at >= ?"),
   talk: sql.prepare("SELECT * FROM chat_messages WHERE ns = ? AND channel_id = ? AND who = 0 AND kind = 'talk' AND at >= ? ORDER BY at, message_id"),
   setKind: sql.prepare("UPDATE chat_messages SET kind = ? WHERE ns = ? AND message_id = ? AND kind = ?"),
@@ -124,6 +140,13 @@ const q = {
   flagsClosed: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND guild_id = ? AND status NOT IN ('open', 'deciding') AND source IS NOT 'preview' ORDER BY decided_at DESC LIMIT 100"),
   flagsCount: sql.prepare("SELECT COUNT(*) AS n FROM chat_flags WHERE ns = ? AND guild_id = ? AND status IN ('open', 'deciding') AND source IS NOT 'preview'"),
   flagAsk: sql.prepare("UPDATE chat_flags SET ask = ? WHERE ns = ? AND id = ?"),
+  flagAlertError: sql.prepare("UPDATE chat_flags SET alert_error = ? WHERE ns = ? AND id = ?"),
+  flagRelated: sql.prepare("UPDATE chat_flags SET related_to = ? WHERE ns = ? AND id = ?"),
+  openShared: sql.prepare("SELECT id, ask, reason FROM chat_flags WHERE ns = ? AND guild_id = ? AND status = 'open' AND auto_sent = 0 AND shared = 1 AND related_to IS NULL AND category IN ('needs_human', 'uncertain') AND source = 'ai' AND created_at >= ? ORDER BY id DESC LIMIT 5"),
+  sharedCase: sql.prepare("SELECT id FROM chat_flags WHERE ns = ? AND guild_id = ? AND id = ? AND id != ? AND status = 'open' AND auto_sent = 0 AND shared = 1 AND related_to IS NULL AND category IN ('needs_human', 'uncertain') AND source = 'ai' AND created_at >= ?"),
+  flagShared: sql.prepare("UPDATE chat_flags SET shared = 1 WHERE ns = ? AND id = ?"),
+  linkedTo: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND related_to = ? AND status = 'open' ORDER BY id"),
+  release: sql.prepare("UPDATE chat_flags SET related_to = NULL, released_from = ?, suggestion = CASE WHEN COALESCE(suggestion, '') = '' THEN ? ELSE suggestion END WHERE ns = ? AND id = ?"),
   previewFlags: sql.prepare("SELECT * FROM chat_flags WHERE ns = ? AND source = 'preview' AND message_id LIKE ? AND status IN ('open', 'deciding')"),
   pruneFlags: sql.prepare("DELETE FROM chat_flags WHERE status NOT IN ('open', 'deciding') AND created_at < ?"),
   usage: sql.prepare(`INSERT INTO chat_usage (ns, day, purpose, calls, input, output, cache_read, cache_write) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
@@ -149,9 +172,15 @@ export const chatDb = {
   /* ---------- messages ---------- */
   /** Store a channel message. False when it was already stored (seen before, or by another instance). */
   addMessage(ns, m) {
-    return q.addMsg.run(ns, m.id, m.channel, m.authorId, m.author, m.username || null, m.who || 0, m.text, m.replyTo || null, m.replyName || null, m.kind || "talk", m.signals?.length ? m.signals.join(",") : null, m.at).changes === 1;
+    return q.addMsg.run(ns, m.id, m.channel, m.authorId, m.author, m.username || null, m.who || 0, m.text, m.replyTo || null, m.replyName || null, m.kind || "talk", m.signals?.length ? m.signals.join(",") : null, m.at, m.team ? 1 : 0).changes === 1;
   },
   editMessage: (ns, id, text) => q.editMsg.run(text, ns, id),
+  markTeam: (ns, id) => q.markTeam.run(ns, id),
+  hold: (ns, channel, userId, byId, at) => q.hold.run(ns, channel, String(userId), String(byId), at),
+  /** Creators in this channel a team member replied to or mentioned since `since`. */
+  heldSince: (ns, channel, since) => new Set(q.held.all(ns, channel, since).map((r) => r.user_id)),
+  /** Linked cases whose original was decided, or has been open since before `before` (ISO). */
+  staleLinks: (before) => q.staleLinks.all(before),
   removeMessage: (ns, id) => q.delMsg.run(ns, id),
   message: (ns, id) => q.msg.get(ns, id) || null,
   /** The channel's latest messages (oldest first), no older than `since`. */
@@ -251,12 +280,23 @@ export const chatDb = {
   flags: (ns, guild, closed) => (closed ? q.flagsClosed : q.flagsOpen).all(ns, guild),
   openFlags: (ns, guild) => q.flagsCount.get(ns, guild).n,
   flagAsk: (ns, id, text) => q.flagAsk.run(text || null, ns, id),
+  flagAlertError: (ns, id, why) => q.flagAlertError.run(why || null, ns, id),
+  flagRelated: (ns, id, to) => q.flagRelated.run(to, ns, id),
+  /** An open AI case on the same general topic in this server from the last day, already asked in the Moderator Chat. */
+  /** Open general questions already with the moderators (the newest five of the last day), for the AI to match against. */
+  openShared: (ns, gid, since = Date.now() - 864e5) => q.openShared.all(ns, gid, new Date(since).toISOString()),
+  /** `caseId` if it is still such an open general question (and not `notId`), otherwise null. */
+  sharedCase: (ns, gid, caseId, notId, since = Date.now() - 864e5) => q.sharedCase.get(ns, gid, Number(caseId), notId, new Date(since).toISOString())?.id || null,
+  flagShared: (ns, id) => q.flagShared.run(ns, id),
+  linkedTo: (ns, id) => q.linkedTo.all(ns, id),
+  release: (ns, id, from, suggestion) => q.release.run(from, suggestion || null, ns, id),
   /** Open Preview Test flags of one wizard preview session (their message ids are "pv:<session>:<message>"). */
   previewFlags: (ns, session) => q.previewFlags.all(ns, "pv:" + session + ":%"),
 
   /** Drop what is no longer needed: old context, finished replies, long-decided flags. */
   prune(now = Date.now()) {
     q.pruneMsg.run(now - 6 * 36e5);
+    q.holdPrune.run(now - 7 * 864e5);
     q.prunePending.run(now - 7 * 864e5);
     q.pruneFlags.run(new Date(now - 180 * 864e5).toISOString());
   },

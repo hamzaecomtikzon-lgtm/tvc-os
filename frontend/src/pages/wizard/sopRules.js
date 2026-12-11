@@ -14,11 +14,11 @@ import { SOP as FALLBACK } from "./personaConfig.js";
 
 let sopCache = null;
 export function useSop() {
-  const [sop, setSop] = useState(sopCache || { version: FALLBACK.version, items: FALLBACK.items, offline: true });
+  const [sop, setSop] = useState(sopCache || { version: FALLBACK.version, items: FALLBACK.items, summaries: FALLBACK.summaries, offline: true });
   useEffect(() => {
     if (sopCache) return undefined;
     let live = true;
-    api("GET", "/chat/sop").then((r) => { sopCache = { version: r.version, items: r.items }; if (live) setSop(sopCache); }).catch(() => {});
+    api("GET", "/chat/sop").then((r) => { sopCache = { version: r.version, items: r.items, summaries: r.summaries?.length ? r.summaries : FALLBACK.summaries }; if (live) setSop(sopCache); }).catch(() => {});
     return () => { live = false; };
   }, []);
   return sop;

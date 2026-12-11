@@ -12,7 +12,7 @@ import { chatDb } from "./db.js";
 import { chatSettings } from "./settings.js";
 import { decide, deniedAttempt } from "./flags.js";
 import { draftFor } from "./assist.js";
-import { onTrainInteraction, postCard } from "./teach.js";
+import { onTrainInteraction, postCards } from "./teach.js";
 
 // Kick, ban, administrator, manage server, manage messages, moderate members.
 const MOD_PERMS = (1n << 1n) | (1n << 2n) | (1n << 3n) | (1n << 5n) | (1n << 13n) | (1n << 40n);
@@ -60,8 +60,8 @@ export async function onInteraction(ns, d) {
   if (action === "imodal") {
     await respond(6);
     try {
-      const { fact } = await draftFor(ns, f.id, d.data.components?.[0]?.components?.[0]?.value || "", { actor: audit.discordActor(name), via: "discord" });
-      if (fact) await postCard(d.channel_id, fact);
+      const { entries } = await draftFor(ns, f.id, d.data.components?.[0]?.components?.[0]?.value || "", { actor: audit.discordActor(name), via: "discord" });
+      if (entries.length) await postCards(d.channel_id, entries);
     } catch (e) {
       if (!e.status) console.error("[chat assist]", e);
       await discord.call("POST", `/webhooks/${d.application_id}/${d.token}`, { content: e.status ? e.message : "That didn’t work. Try again.", flags: 64 }).catch(() => null);

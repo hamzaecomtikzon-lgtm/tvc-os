@@ -41,7 +41,9 @@ const discordServer = await listen(async (req, res) => {
   if (p === "/guilds/" + bot.guild.id) return out(200, { id: bot.guild.id, name: bot.guild.name, owner_id: "1", roles: [{ id: bot.guild.id, name: "@everyone", permissions: "3072", position: 0 }, { id: "700000000000000001", name: "Mods", permissions: "0", position: 1 }, { id: "700000000000000002", name: "Staff", permissions: "8192", position: 3 }, { id: "700000000000000099", name: bot.name, permissions: "0", position: 2, managed: true, tags: { bot_id: bot.id } }] });
   if (p === `/guilds/${bot.guild.id}/channels`) return out(200, bot.guild.channels.map((c, i) => ({ ...c, type: 0, position: i })));
   if (p === `/guilds/${bot.guild.id}/members/${bot.id}`) return out(200, { user: { id: bot.id }, roles: [], nick: null });
-  if (p.startsWith(`/guilds/${bot.guild.id}/members`)) return out(200, []);
+  if ((m = /^\/guilds\/\d+\/members\/(\d+)$/.exec(p))) { const x = (bot.guild.members || []).find((u) => u.user.id === m[1]); return x ? out(200, x) : out(404, { message: "Unknown Member" }); }
+  if (p.startsWith(`/guilds/${bot.guild.id}/members`)) return bot.guild.members === null ? out(403, { message: "Missing Access", code: 50001 }) : out(200, bot.guild.members || []);
+  if ((m = /^\/channels\/(\d+)$/.exec(p)) && req.method === "GET") { const c = bot.guild.channels.find((x) => x.id === m[1]); return c ? out(200, { ...c, type: 0, guild_id: bot.guild.id }) : out(404, { message: "Unknown Channel" }); }
   if ((m = /^\/channels\/(\d+)\/messages$/.exec(p)) && req.method === "POST") {
     dc.posts++;
     if (b.message_reference?.fail_if_not_exists && dc.deleted.has(b.message_reference.message_id)) return out(400, { message: "Invalid Form Body", code: 50035, errors: { message_reference: { _errors: [{ code: "REPLIES_UNKNOWN_MESSAGE" }] } } });
@@ -118,8 +120,10 @@ let wsN = 0;
 async function makeWorkspace(port, { chat = { replyTo: "questions", dailyCap: 300, escalate: "refunds, payment", voice: "" } } = {}) {
   const n = ++wsN;
   const token = `${"A".repeat(23)}${n}.BBBBBB.${"C".repeat(27)}`;
-  const guild = { id: `30000000000000000${n}`, name: "Brand " + n, channels: [{ id: CHAT.slice(0, -2) + n + "1", name: "general-chat" }, { id: MOD.slice(0, -2) + n + "2", name: "moderator-only" }] };
-  BOTS[token] = { id: `40000000000000000${n}`, name: "Kira", guild };
+  const gid = `30000000000000000${n}`, botId = `40000000000000000${n}`;
+  const privateToMods = [{ id: gid, type: 0, allow: "0", deny: "1024" }, { id: "700000000000000002", type: 0, allow: "1024", deny: "0" }, { id: botId, type: 1, allow: "3072", deny: "0" }];
+  const guild = { id: gid, name: "Brand " + n, channels: [{ id: CHAT.slice(0, -2) + n + "1", name: "general-chat" }, { id: MOD.slice(0, -2) + n + "2", name: "moderator-only", permission_overwrites: privateToMods }], members: [] };
+  BOTS[token] = { id: botId, name: "Kira", guild };
   const owner = session(port);
   const up = await owner.call("POST", "/auth/signup", { name: "Owner " + n, brand: "Brand " + n, email: `owner${n}@test.co`, password: "password123" });
   assert.equal(up.status, 200, JSON.stringify(up.body));
@@ -1036,6 +1040,51 @@ test("Moderator Chat: knowledge with a relative date gets a real end date, and a
   ai.handler = null;
 });
 
+test("Moderator Chat: one message teaches a rule, a fact and a tone at once: one card, edits, one check to approve all", async () => {
+  const part = (component, title, text) => ({ component, title, text, scope: component === "rule" ? "conditional" : "always", until: "", creator_said: "", wrong: "", preferred: "" });
+  const TONE = "Acknowledge a creator's frustration before giving advice.";
+  ai.handler = (c) => (isTeach(c)
+    ? { kind: "learn", note: "", items: [part("rule", "Low sales help", "When creators complain about low sales, offer personalized help instead of generic advice."), part("knowledge", "Monday coaching", "Free creator coaching sessions take place every Monday."), part("tone", "Frustration first", TONE)] }
+    : isCheck(c) ? { entries: [1, 2, 3].map((ref) => ({ ...CHECK_OK, ref, sop: [], rule_conflicts: [] })) } : defaultAi(c));
+  const nora = { ...member("Nora"), roles: [STAFF] };
+  const mods = inMod(C).length;
+  await modSay(C, nora, `<@${C.botId}> whenever creators complain about low sales, acknowledge their frustration first, offer personalized help instead of generic advice, and recommend our free coaching sessions every Monday`, { mention: true, roles: [STAFF] });
+  const card = await until(() => inMod(C).slice(mods).find((m) => /3 parts from one message/.test(m.content)), 5000, "the combined card");
+  assert.match(card.content, /1 · Instruction[\s\S]*2 · Knowledge[\s\S]*3 · Tone/);
+  assert.deepEqual(card.components[0].components.map((b) => b.label), ["Approve all", "Edit", "Reject all"]);
+  const first = Number(/^kt:gapprove:(\d+)$/.exec(card.components[0].components[0].custom_id)[1]);
+  const group = JSON.parse(trainingRow(first).data).group;
+  const rows = () => query("SELECT * FROM chat_training WHERE ns = ? AND data LIKE ? ORDER BY id", C.ns, `%"group":"${group}"%`);
+  assert.deepEqual(rows().map((r) => [r.type, r.status]), [["instruction", "suggested"], ["knowledge", "suggested"], ["tone", "suggested"]]);
+  assert.ok(rows().every((r) => /whenever creators complain about low sales/.test(JSON.parse(r.data).origin.message)), "each part keeps the message it came from");
+
+  // A moderator can edit the parts on one form, but only a manager can approve them.
+  await interact(C, { ...member("Nora"), permissions: MODERATOR }, { custom_id: `kt:gedit:${first}`, component_type: 2 }, { id: card.id });
+  const form = dc.callbacks.at(-1);
+  assert.equal(form.type, 9);
+  assert.deepEqual(form.data.components.map((r) => r.components[0].label), ["1 · Instruction", "2 · Knowledge", "3 · Tone"]);
+  const toneId = rows()[2].id;
+  await interact(C, { ...member("Nora"), permissions: MODERATOR }, { custom_id: `kt:gmodal:${first}`, components: [{ components: [{ custom_id: "e" + toneId, value: TONE + " Keep it warm." }] }] }, { id: card.id }, 5);
+  assert.equal(trainingRow(toneId).body, TONE + " Keep it warm.");
+  await interact(C, { ...member("Nora"), permissions: MODERATOR }, { custom_id: `kt:gapprove:${first}`, component_type: 2 }, { id: card.id });
+  assert.match(dc.callbacks.at(-1).data.content, /manage this server/);
+  assert.ok(rows().every((r) => r.status === "suggested"));
+
+  const calls = ai.calls.length;
+  await interact(C, { ...member("Boss"), permissions: MANAGER }, { custom_id: `kt:gapprove:${first}`, component_type: 2 }, { id: card.id });
+  await until(() => rows().every((r) => r.status === "active"), 4000, "all three approved");
+  assert.equal(ai.calls.length, calls + 1, "one check for all three parts");
+  assert.match((await until(() => dc.edits.findLast((e) => e.id === card.id && /Approved by Boss/.test(e.content)), 3000, "the card update")).content, /3 · Tone\*\* ✅/);
+  // Used from the next decision: tone in how the bot talks, the fact for a related question.
+  await C.owner.call("POST", "/chat/test", { messages: [{ text: "my sales are so low, is there coaching?" }] });
+  assert.match(ai.calls.at(-1).system, /Tone preferences this community's team approved[\s\S]*Keep it warm/);
+  assert.ok(ai.calls.at(-1).lines.some((l) => l.kind === "knowledge" && /every Monday/.test(l.text)));
+  const page = (await C.owner.call("GET", "/chat/training")).body.entries.filter((e) => e.data.group === group);
+  assert.equal(page.length, 3, "the dashboard shows the parts together");
+  for (const r of rows()) await C.owner.call("POST", "/chat/training/" + r.id, { action: "disable" });
+  ai.handler = null;
+});
+
 test("a moderator's correction of the AI's draft can be kept as an example, once, after approval", async () => {
   ai.handler = (c) => (isCheck(c) ? CHECK_OK : { replies: [], flags: c.ids.map((mid) => ({ message_id: mid, category: "needs_human", risk: "medium", reason: "Asks about payment timing.", translation: "", suggested_response: "Payments go out whenever, just wait.", recommended_action: "Answer.", acknowledgement: "" })), topics: [], used: [] });
   await sleep(1500);
@@ -1503,7 +1552,12 @@ test("learning: moderator corrections on a topic raise an instruction suggestion
   assert.deepEqual((await T1.owner.call("POST", "/chat/training/learn")).body.created, [], "one merge proposal at a time");
   assert.equal((await act(T1, merged[0].id, "approve")).body.entry.status, "active");
   assert.deepEqual(ids.map((eid) => trainingRow(eid).status), ["disabled", "disabled", "active"], "approved: the replaced entries are switched off, kept, and the rest untouched");
-  assert.equal((await act(T1, ids[0], "approve")).body.entry.status, "active", "and any of them can be turned back on");
+  // Turning a replaced entry back on is checked against its replacement first (Phase 5), then needs an explicit yes.
+  const again = await act(T1, ids[0], "approve");
+  assert.equal(again.body.needsReview, true);
+  assert.ok(again.body.conflicts.some((c) => c.id === merged[0].id), "it conflicts with the merged entry that replaced it");
+  assert.equal(trainingRow(ids[0]).status, "disabled", "nothing changed yet");
+  assert.equal((await act(T1, ids[0], "approve", { confirm: true })).body.entry.status, "active", "and any of them can be turned back on");
   for (const eid of [...ids, merged[0].id]) await act(T1, eid, "disable");
   ai.handler = null;
 });
@@ -1529,6 +1583,73 @@ test("restart: a reply that was waiting survives a backend restart and is sent e
   await A.setChat({});
 });
 
+test("live alerts go only to a Moderator Chat confirmed private right now; otherwise the case waits in Approvals with the reason", async () => {
+  const W = await makeWorkspace(PORT);
+  const mod = W.guild.channels[1], OLD = "777000000000000001";
+  const scam = (who) => say(PORT, W, member(who), `@everyone free crypto airdrop for ${who}, verify your wallet at https://bit.ly/xyz`, { everyone: true });
+  const caseOf = (d) => until(() => query("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?", W.ns, d.id)[0], 5000, "the case");
+  // Private: the alert is posted.
+  let n = inMod(W).length;
+  await caseOf(await scam("Ana"));
+  await until(() => inMod(W).length === n + 1, 3000, "the alert");
+  // Another bot is given access. Discord reports the change, so the next alert checks again instead of trusting the last result.
+  W.guild.members.push({ user: { id: OLD, bot: true, username: "Old Bot" }, roles: [] });
+  mod.permission_overwrites.push({ id: OLD, type: 1, allow: "1024", deny: "0" });
+  await event(PORT, W, "CHANNEL_UPDATE", { id: mod.id, guild_id: W.guild.id });
+  n = inMod(W).length;
+  const blocked = await caseOf(await scam("Ben"));
+  await sleep(300);
+  assert.equal(inMod(W).length, n, "nothing is posted in a channel another bot can read");
+  assert.match(blocked.alert_error, /isn’t confirmed private.*Old Bot bot can see it/);
+  const view = (await W.owner.call("GET", "/chat/flags")).body.open.find((f) => f.id === blocked.id);
+  assert.ok(view, "the case is kept in Approvals");
+  assert.match(view.alertError, /Old Bot bot can see it/, "with the reason shown");
+  assert.ok(!inChat(W).some((m) => m.content?.includes("airdrop")), "and never posted publicly instead");
+  // Incomplete verification is not privacy: when other bots can't be listed, nothing is posted either.
+  mod.permission_overwrites.pop(); W.guild.members.length = 0;
+  const list = W.guild.members; Object.defineProperty(W.guild, "members", { get: () => null, configurable: true });
+  await event(PORT, W, "CHANNEL_UPDATE", { id: mod.id, guild_id: W.guild.id });
+  n = inMod(W).length;
+  const unknown = await caseOf(await scam("Cat"));
+  await sleep(300);
+  assert.equal(inMod(W).length, n);
+  assert.match(unknown.alert_error, /isn’t confirmed private/);
+  // Fixed: alerts flow again.
+  Object.defineProperty(W.guild, "members", { value: list, writable: true, configurable: true });
+  await event(PORT, W, "CHANNEL_UPDATE", { id: mod.id, guild_id: W.guild.id });
+  n = inMod(W).length;
+  const ok = await caseOf(await scam("Dee"));
+  await until(() => inMod(W).length === n + 1, 3000, "the alert after the fix");
+  assert.equal(query("SELECT alert_error FROM chat_flags WHERE id = ?", ok.id)[0].alert_error, null);
+});
+
+test("race: a message written before the AI call but delivered during it is answered once, on any instance", async () => {
+  const second = await startBackend(PORT + 2);
+  try {
+    await settled(A);
+    const sent = inChat(A).length;
+    ai.delay = 800; // the first decision stays in flight while the second message arrives
+    const m1 = await say(PORT, A, member("Rae"), "Kira how do I request a free sample?", { mention: true });
+    await until(() => ai.calls.some((c) => c.ids.includes(m1.id)), 5000, "the first decision to be in flight");
+    // Written 1 ms after the first message (so before the decision read the channel), delivered only now: to the other
+    // instance, and twice (a gateway replay), as Discord can do.
+    const m2 = { ...message(A, member("Sol"), "Kira what is the commission rate on the serum?", { mention: true }), timestamp: new Date(Date.parse(m1.timestamp) + 1).toISOString() };
+    await Promise.all([event(PORT + 2, A, "MESSAGE_CREATE", m2), event(PORT, A, "MESSAGE_CREATE", m2)]);
+    ai.delay = 0;
+    await until(() => ai.calls.some((c) => c.ids.includes(m2.id)), 8000, "the late message to be decided");
+    await settled(A);
+    await sleep(400);
+    assert.equal(ai.calls.filter((c) => c.ids.includes(m1.id)).length, 1, "the first message is decided once");
+    assert.equal(ai.calls.filter((c) => c.ids.includes(m2.id)).length, 1, "the late message is decided once, not missed and not twice");
+    assert.equal(inChat(A).filter((m) => m.ref === m1.id).length, 1, "one reply to the first");
+    assert.equal(inChat(A).filter((m) => m.ref === m2.id).length, 1, "one reply to the late one");
+    assert.equal(inChat(A).length, sent + 2);
+  } finally {
+    ai.delay = 0;
+    await second.stop();
+  }
+});
+
 test("a worker that died mid-send is recovered without a duplicate (send retries are idempotent)", async () => {
   const sent = inChat(A).length, posts = dc.posts;
   await say(PORT, A, member("Stu"), "Kira where is the leaderboard?", { mention: true });
@@ -1545,6 +1666,166 @@ test("a worker that died mid-send is recovered without a duplicate (send retries
   assert.equal(inChat(A).length, sent + 1, "Discord got the same nonce: no second message");
 });
 
+/* ---------- Phase 4: learning from conversations, and one question asked once ---------- */
+const isObserve = (c) => /keep its AI community manager up to date/.test(c.system);
+const shortId = (c, text) => { for (const l of c.lines) for (const m of l.messages || []) if (m.text.includes(text)) return m.id; return "none"; };
+const OBS_ITEM = { scope: "always", until: "", creator_said: "", wrong: "", preferred: "", corrects: [], sensitive: false };
+let L;
+
+test("a moderator's answer in the chat and Moderator Chat talk are learned silently, in one batched AI call", async () => {
+  L = await makeWorkspace(PORT);
+  await sleep(5200); // the new workspace's bot comes online
+  const staff = { ...member("Mia") }, sam = member("Sam");
+  const until20 = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+  ai.handler = (c) => (isObserve(c) ? { conversations: c.lines.map((l) => (l.where === "community chat"
+    ? { ref: l.ref, kind: "learn", items: [
+      { ...OBS_ITEM, component: "knowledge", title: "Keto samples", text: "The keto shampoo sample program runs until " + until20 + ".", until: until20, from_message: shortId(c, "keto samples run") },
+      { ...OBS_ITEM, component: "knowledge", title: "Everyone gets $500", text: "Everyone gets $500.", from_message: shortId(c, "$500"), sensitive: true },
+    ] }
+    : { ref: l.ref, kind: l.messages.some((m) => /payout/.test(m.text)) ? "learn" : "discussion", items: l.messages.some((m) => /payout/.test(m.text)) ? [{ ...OBS_ITEM, component: "rule", title: "Payout questions", text: "When creators ask about payouts, point them to the payouts channel.", from_message: shortId(c, "payout") }] : [] })) } : defaultAi(c));
+  await say(PORT, L, sam, "is the keto shampoo sample thing still on? heard everyone gets $500");
+  await settled(L);
+  const modPosts = inMod(L).length, calls = ai.calls.length;
+  // No mention, no flag: a moderator just answers in the chat.
+  await say(PORT, L, staff, "yes the keto samples run until the 20th, after that it closes", { roles: [STAFF] });
+  await say(PORT, L, member("Bo"), "ok whatever, the keto thing sounds good to me"); // a member: never a source
+  // The moderator is marked as one (by role, not name) in what the reply AI reads next; a member using the same name is not.
+  ai.handler = ((h) => (c) => h(c))(ai.handler);
+  const fake = { ...member("Mia") };
+  const seenAt = ai.calls.length;
+  await say(PORT, L, fake, "Kira is the keto thing over?", { mention: true });
+  await until(() => ai.calls.slice(seenAt).some((c) => c.ids.length), 6000, "the reply decision");
+  const decision = ai.calls.slice(seenAt).find((c) => c.ids.length);
+  assert.ok(decision.lines.some((l) => /keto samples run/.test(l.text) && /\[moderator\]/.test(l.from)), "the real moderator is marked");
+  assert.ok(decision.lines.some((l) => /keto thing over/.test(l.text) && !/\[moderator\]/.test(l.from)), "a member with the same name is not");
+  await settled(L);
+  // Moderators talking among themselves: left alone, kept for learning.
+  await modSay(L, staff, "from now on point payout questions to the payouts channel please", { roles: [STAFF] });
+  for (const t of ["did everyone see the match last night", "haha yes what a finish honestly", "ok back to work everyone, busy day", "anyone got coffee recommendations", "the new office chairs are comfy", "lunch order is going in at noon"]) await modSay(L, staff, t, { roles: [STAFF] });
+  await modSay(L, member("Guest"), "hello is this the mod channel or not"); // not a moderator: not kept
+  await sleep(300);
+  assert.equal(inMod(L).length, modPosts, "nothing was said in the Moderator Chat");
+  const learned = await until(() => { const r = query("SELECT * FROM chat_training WHERE ns = ? AND source = 'observed'", L.ns); return r.length >= 2 && r; }, 8000, "the learning batch");
+  const observeCalls = ai.calls.slice(calls).filter(isObserve);
+  assert.equal(observeCalls.length, 1, "one AI call for every conversation of the batch");
+  assert.ok(!ai.calls.slice(calls).some((c) => !isObserve(c) && /match last night|payouts channel please/.test(c.user)), "no per-message AI calls for team talk");
+  assert.doesNotMatch(observeCalls[0].user, /mod channel or not/, "only team members' messages are kept");
+  assert.deepEqual(learned.map((e) => e.title).sort(), ["Keto samples", "Payout questions"]);
+  assert.ok(learned.every((e) => e.status === "suggested"));
+  const keto = learned.find((e) => e.title === "Keto samples");
+  assert.ok(keto.expires_at.startsWith(until20));
+  assert.equal(JSON.parse(keto.data).origin.via, "general_chat");
+  assert.equal(query("SELECT COUNT(*) AS n FROM learning_signals WHERE ns = ?", L.ns)[0].n, 0);
+  assert.ok(!query("SELECT 1 FROM chat_training WHERE ns <> ? AND source = 'observed' AND title = 'Keto samples'", L.ns).length, "per workspace");
+  // The page shows the policy; only owners and admins change it.
+  const page = (await L.owner.call("GET", "/chat/training")).body;
+  assert.deepEqual(page.learning, { autoTemporary: false, waiting: 0 });
+  assert.equal((await L.owner.call("POST", "/chat/training/settings", { autoTemporary: true })).body.learning.autoTemporary, true);
+  assert.equal((await L.owner.call("POST", "/chat/training/settings", { autoTemporary: false })).body.learning.autoTemporary, false);
+  await sleep(1200);
+  assert.equal(ai.calls.slice(calls).filter(isObserve).length, 1, "nothing waiting: no more learning calls");
+});
+
+test("the same general question is sent to the moderators once; a member's own case and a high risk always get their own alert", async () => {
+  // The model names the open case it is the same question as (same_case); a shared topic label alone links nothing.
+  const flagAs = (shared, risk = "medium", topic = "restock date", sameAs = () => 0) => (c) => ({ replies: [], flags: c.ids.map((mid) => ({ message_id: mid, category: "needs_human", risk, reason: "Asks something the team must answer.", translation: "", suggested_response: "", recommended_action: "Answer.", acknowledgement: "Good question, I've asked the team.", ask_moderators: "When is the next restock?", shared_question: shared, same_case: sameAs(c) })), topics: c.ids.map((mid) => ({ message_id: mid, topic, answered: false, missing: "restock date" })), used: [] });
+  const ask = async (who, text, handler) => {
+    ai.handler = handler;
+    const alerts = inMod(L).length;
+    const d = await say(PORT, L, member(who), text, { mention: true });
+    await until(() => query("SELECT 1 FROM chat_flags WHERE ns = ? AND message_id = ?", L.ns, d.id).length, 6000, "the flag");
+    await settled(L);
+    await sleep(200);
+    return { flag: query("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?", L.ns, d.id)[0], alerted: inMod(L).length > alerts };
+  };
+  const first = await ask("Ana", "Kira when is the next restock of the serum?", flagAs(true));
+  assert.ok(first.alerted && first.flag.related_to === null);
+  const caseIn = (c) => Number(/"case":(\d+)/.exec(c.user)?.[1] || 0);
+  const other = await ask("Eve", "Kira when is the next restock of the lip oil?", flagAs(true, "medium", "restock date"));
+  assert.ok(other.alerted && other.flag.related_to === null, "same topic label, different question: its own case");
+  const second = await ask("Ben", "Kira any idea when the serum comes back in stock?", flagAs(true, "medium", "restock date", (c) => (c.user.includes("When is the next restock?") ? first.flag.id : 0)));
+  assert.match(ai.calls.at(-1).user, new RegExp('<open_moderator_questions>[\\s\\S]*"case":' + first.flag.id), "open questions are shown to the AI");
+  assert.ok(caseIn(ai.calls.at(-1)) > 0);
+  assert.equal(second.flag.related_to, first.flag.id, "linked to the open case");
+  assert.equal(second.alerted, false, "the moderators aren't asked again");
+  assert.ok(inChat(L).some((m) => m.ref === query("SELECT message_id FROM chat_flags WHERE id = ?", second.flag.id)[0].message_id), "the member still gets an answer");
+  const view = (await L.owner.call("GET", "/chat/flags")).body.open.find((x) => x.id === second.flag.id);
+  assert.equal(view.relatedTo, first.flag.id);
+  const own = await ask("Cy", "Kira where is MY serum sample order, it never arrived", flagAs(false));
+  assert.ok(own.alerted && own.flag.related_to === null, "a member's own case is never merged");
+  const high = await ask("Di", "Kira the serum restock date please, urgent", flagAs(true, "high", "restock date", () => first.flag.id));
+  assert.ok(high.alerted && high.flag.related_to === null, "a high risk always gets its own alert");
+  ai.handler = null;
+  // The original is answered: the linked case is not forgotten. It becomes its own case, with that answer ready.
+  const alerts = inMod(L).length;
+  const done = await L.owner.call("POST", "/chat/flags/" + first.flag.id, { action: "edit", text: "The serum is back on the 20th 🙌" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const freed = query("SELECT * FROM chat_flags WHERE id = ?", second.flag.id)[0];
+  assert.equal(freed.related_to, null);
+  assert.equal(freed.released_from, first.flag.id);
+  assert.equal(freed.status, "open");
+  assert.equal(freed.suggestion, "The serum is back on the 20th 🙌");
+  await until(() => inMod(L).length > alerts, 3000, "the released case's alert");
+  assert.equal((await L.owner.call("GET", "/chat/flags")).body.open.find((x) => x.id === second.flag.id).releasedFrom, first.flag.id);
+});
+
+/* ---------- Phase 6: live moderator priority, linked cases that wait too long, private alert edits ---------- */
+const flagShared = (sameAs = 0) => (c) => ({ replies: [], flags: c.ids.map((mid) => ({ message_id: mid, category: "needs_human", risk: "medium", reason: "A general question the team must answer.", translation: "", suggested_response: "", recommended_action: "Answer.", acknowledgement: "", ask_moderators: "When do the new bundles launch?", shared_question: true, same_case: sameAs })), topics: [], used: [] });
+const askFlag = async (w, who, text, handler) => {
+  ai.handler = handler;
+  const d = await say(PORT, w, member(who), text, { mention: true });
+  await until(() => query("SELECT 1 FROM chat_flags WHERE ns = ? AND message_id = ?", w.ns, d.id).length, 6000, "the flag");
+  await settled(w);
+  return query("SELECT * FROM chat_flags WHERE ns = ? AND message_id = ?", w.ns, d.id)[0];
+};
+
+test("live moderator priority: a creator a moderator is helping is left to them; other creators are still answered", async () => {
+  ai.handler = null;
+  const x = member("Xia"), y = member("Yuri"), staff = member("Moe");
+  const q1 = await say(PORT, L, x, "how do I join the affiliate program?");
+  await until(() => inChat(L).some((m) => m.ref === q1.id), 6000, "the first answer");
+  await settled(L);
+  await say(PORT, L, staff, "Xia I'll DM you the steps now", { roles: [STAFF], ref: q1 }); // a moderator steps in
+  await sleep(300);
+  const calls = ai.calls.length;
+  const q2 = await say(PORT, L, x, "also how long do samples take to arrive?");
+  await settled(L);
+  await sleep(400);
+  assert.ok(!inChat(L).some((m) => m.ref === q2.id), "no reply to a creator a moderator is handling");
+  assert.ok(!ai.calls.slice(calls).some((c) => c.ids.includes(q2.id)), "and no AI call for it");
+  assert.ok(query("SELECT 1 FROM chat_pending WHERE ns = ? AND outcome = 'a moderator is handling this conversation'", L.ns).length, "the reason is recorded");
+  const q3 = await say(PORT, L, y, "how long do samples take to arrive?");
+  await until(() => inChat(L).some((m) => m.ref === q3.id), 6000, "another creator is still answered");
+  await settled(L);
+});
+
+test("a linked case gets its own alert when its original stays open too long; alert edits re-check privacy first", async () => {
+  const first = await askFlag(L, "Fay", "Kira when do the new bundles launch?", flagShared());
+  const second = await askFlag(L, "Gil", "Kira when are the bundles launching?", flagShared(first.id));
+  ai.handler = null;
+  assert.equal(second.related_to, first.id);
+  const alerts = inMod(L).length;
+  // The original has been open for longer than the wait (backdated here): the background pass releases the linked case.
+  const db = new DatabaseSync(DB);
+  try { db.prepare("UPDATE chat_flags SET created_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", first.id); } finally { db.close(); }
+  await until(() => query("SELECT related_to FROM chat_flags WHERE id = ?", second.id)[0].related_to === null, 15000, "the release");
+  assert.equal(query("SELECT released_from, status FROM chat_flags WHERE id = ?", second.id)[0].released_from, first.id);
+  await until(() => inMod(L).length > alerts, 3000, "its own alert");
+  // The Moderator Chat stops being private: updating the original's alert removes the creator's details instead.
+  const mod = L.guild.channels[1], keep = mod.permission_overwrites;
+  mod.permission_overwrites = [];
+  await event(PORT, L, "CHANNEL_UPDATE", { id: mod.id, guild_id: L.guild.id });
+  const alertId = query("SELECT mod_message_id FROM chat_flags WHERE id = ?", first.id)[0].mod_message_id;
+  const edits = dc.edits.length;
+  assert.equal((await L.owner.call("POST", "/chat/flags/" + first.id, { action: "dismiss" })).status, 200);
+  const edit = dc.edits.slice(edits).find((e) => e.id === alertId);
+  assert.ok(edit, "the alert was updated");
+  assert.match(edit.content, /details hidden/);
+  assert.doesNotMatch(edit.content, /bundles|Fay/, "no creator details in a channel that isn't private");
+  mod.permission_overwrites = keep;
+  await event(PORT, L, "CHANNEL_UPDATE", { id: mod.id, guild_id: L.guild.id });
+});
+
 test("two backend instances on one database: one reply, one alert", async () => {
   const second = await startBackend(PORT + 1);
   try {
@@ -1557,7 +1838,7 @@ test("two backend instances on one database: one reply, one alert", async () => 
     await settled(A);
     await sleep(600);
     assert.equal(inChat(A).length, sent + 1, "one reply from two instances");
-    assert.equal(ai.calls.length, calls + 1, "one AI call");
+    assert.equal(ai.calls.slice(calls).filter((c) => !isObserve(c) && !isLearning(c)).length, 1, "one AI call for the reply (scheduled learning jobs may run meanwhile)");
     assert.equal(inMod(A).length, alerts + 1, "one alert");
   } finally {
     await second.stop();
@@ -1582,7 +1863,9 @@ test("regression: activity counting, the approvals channel and other routes stil
 
 /* ---------- run ---------- */
 let failed = 0;
+// ONLY=<part of a name> runs just the matching tests (after the first, which starts the backend and workspace A).
 for (const [name, fn] of tests) {
+  if (process.env.ONLY && name !== tests[0][0] && !name.includes(process.env.ONLY)) continue;
   const t = Date.now();
   try {
     await fn();

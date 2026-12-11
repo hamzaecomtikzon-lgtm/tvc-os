@@ -28,6 +28,19 @@ const users = {
   [T.shared]: { id: "800", username: "Pharmlitalia TVC Bot", bot: true, avatar: null },
 };
 const calls = [];
+// A server for the Moderator Chat privacy check: @everyone can't see #mods; moderators and the workspace's bot (222) can.
+const VIEW = String(1 << 10), MANAGE_MESSAGES = String(1 << 13), ADMIN = String(1 << 3);
+const privBase = () => ({
+  guild: { id: "G1", owner_id: "999", roles: [
+    { id: "G1", name: "@everyone", permissions: "0" }, { id: "MOD", name: "Mods", permissions: MANAGE_MESSAGES },
+    { id: "R222", name: "bravo", managed: true, tags: { bot_id: "222" }, permissions: "0" },
+    { id: "R777", name: "Hamza's brand Bot", managed: true, tags: { bot_id: "777" }, permissions: "0" },
+  ] },
+  channel: { id: "C1", guild_id: "G1", permission_overwrites: [{ id: "G1", type: 0, deny: VIEW, allow: "0" }, { id: "MOD", type: 0, allow: VIEW, deny: "0" }, { id: "R222", type: 0, allow: VIEW, deny: "0" }] },
+  members: [{ user: { id: "222", bot: true, username: "bravo" }, roles: ["R222"] }, { user: { id: "5", username: "mod" }, roles: ["MOD"] }, { user: { id: "777", bot: true, username: "Hamza's brand Bot" }, roles: ["R777"] }],
+  extra: [], listFails: false, huge: false,
+});
+let priv = privBase();
 let refusePatch = null;
 const json = (status, body) => ({ status, ok: status < 300, json: async () => body });
 globalThis.fetch = async (url, opts = {}) => {
@@ -38,6 +51,15 @@ globalThis.fetch = async (url, opts = {}) => {
   const u = users[token];
   if (!u) return json(401, { message: "401: Unauthorized" });
   if (path === "/users/@me" && method === "GET") return json(200, u);
+  if (path === "/guilds/G1") return json(200, priv.guild);
+  if (path === "/channels/C1") return json(200, priv.channel);
+  if (path === "/guilds/G1/members") {
+    if (priv.listFails) return json(403, { message: "Missing Access" });
+    // A huge server: every page is full (1000 people), so the list never ends within KREO's limit.
+    if (priv.huge) { const after = Number(new URL(url).searchParams.get("after")); return json(200, Array.from({ length: 1000 }, (_, i) => ({ user: { id: String(after + i + 1), username: "p" }, roles: [] }))); }
+    return json(200, priv.members);
+  }
+  if (path.startsWith("/guilds/G1/members/")) { const m = [...priv.members, ...priv.extra].find((x) => x.user.id === path.split("/").pop()); return m ? json(200, m) : json(404, { message: "Unknown Member" }); }
   if (path === "/oauth2/applications/@me") return json(200, { id: u.id, flags: (1 << 15) | (1 << 19) });
   if (path === "/users/@me" && method === "PATCH") {
     if (refusePatch) return json(400, { message: refusePatch });
@@ -148,6 +170,69 @@ test("the name creators see comes from Discord, not the old name saved in the ap
   assert.equal(botNameOf("wsA", "g1"), "cee", "the connected bot's real name");
   store.set("wsA", "discord/g1", { guildId: "g1", botName: "cee (server nickname)" });
   assert.equal(botNameOf("wsA", "g1"), "cee (server nickname)");
+});
+
+test("Moderator Chat privacy: only the workspace's own bot and moderators pass; any other bot fails it", async () => {
+  const check = () => asWs("wsB", () => discord.channelPrivacy("G1", "C1"));
+  priv = privBase();
+  assert.deepEqual(await check(), { private: true, reasons: [] }, "moderators and the workspace's own bot");
+  // Another bot through its own integration role.
+  priv.channel.permission_overwrites.push({ id: "R777", type: 0, allow: VIEW, deny: "0" });
+  let r = await check();
+  assert.equal(r.private, false);
+  assert.ok(r.reasons.some((x) => x.includes("Hamza's brand Bot bot can see it")), r.reasons.join("; "));
+  // Another bot given a moderator role.
+  priv = privBase(); priv.members.push({ user: { id: "778", bot: true, username: "Old Bot" }, roles: ["MOD"] });
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("Old Bot bot")), r.reasons.join("; "));
+  // Another bot with individual access.
+  priv = privBase(); priv.extra.push({ user: { id: "779", bot: true, username: "Pharmlitalia TVC Test Bot" }, roles: [] });
+  priv.channel.permission_overwrites.push({ id: "779", type: 1, allow: VIEW, deny: "0" });
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("Pharmlitalia TVC Test Bot bot")), r.reasons.join("; "));
+  // A bot with Administrator sees every channel.
+  priv = privBase(); priv.guild.roles[3].permissions = ADMIN;
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("Hamza's brand Bot bot")), r.reasons.join("; "));
+  // Can't list members: other bots can't be ruled out, so it isn't confirmed private.
+  priv = privBase(); priv.listFails = true;
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("Server Members intent")), r.reasons.join("; "));
+  // A human without moderator powers still fails it, as before.
+  priv = privBase(); priv.extra.push({ user: { id: "6", username: "random" }, roles: [] });
+  priv.channel.permission_overwrites.push({ id: "6", type: 1, allow: VIEW, deny: "0" });
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("random has individual access")));
+  // A truncated check never confirms privacy: too many individual overwrites to look up, or a member list cut off.
+  priv = privBase();
+  for (let i = 0; i < 26; i++) { priv.extra.push({ user: { id: String(9000 + i), username: "m" + i }, roles: ["MOD"] }); priv.channel.permission_overwrites.push({ id: String(9000 + i), type: 1, allow: VIEW, deny: "0" }); }
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("too many to check")), r.reasons.join("; "));
+  priv = privBase(); priv.huge = true;
+  r = await check();
+  assert.ok(!r.private && r.reasons.some((x) => x.includes("too many members")), r.reasons.join("; "));
+  // Every call used the workspace's own bot token, never the shared or KREO bot.
+  assert.ok(calls.filter((c) => c.path.startsWith("/guilds/G1") || c.path === "/channels/C1").every((c) => c.token === T.b));
+});
+
+test("a confirmed-private result is kept per workspace, server and bot: another workspace checks again with its own bot", async () => {
+  const { modChannelProblem, forgetPrivacy } = await import("../src/chat/modChannel.js");
+  const g = { guildId: "G1", channels: [{ id: "C1", name: "mods", everyoneCanView: false, perms: { view: true, send: true } }] };
+  const s = { flagChannel: "C1" };
+  priv = privBase(); forgetPrivacy();
+  assert.equal(await asWs("wsB", () => modChannelProblem(g, s, "live")), "", "private for wsB's bot (bravo)");
+  calls.length = 0;
+  assert.equal(await asWs("wsB", () => modChannelProblem(g, s, "live")), "", "reused within 15 seconds");
+  assert.equal(calls.length, 0, "no Discord calls for the cached result");
+  // wsA's bot (cee) is another bot to this channel: bravo can see it. wsB's confirmation must not count for wsA.
+  const forA = await asWs("wsA", () => modChannelProblem(g, s, "live"));
+  assert.ok(forA.includes("bravo bot can see it"), forA);
+  assert.ok(calls.length > 0 && calls.every((c) => c.token === T.c), "checked again, with wsA's own bot");
+  // A permission change in the server forgets it: the next alert reads Discord again.
+  priv.channel.permission_overwrites.push({ id: "R777", type: 0, allow: VIEW, deny: "0" });
+  forgetPrivacy("G1");
+  assert.ok((await asWs("wsB", () => modChannelProblem(g, s, "live"))).includes("Hamza's brand Bot bot"));
+  priv = privBase(); forgetPrivacy();
 });
 
 test("disconnecting one workspace's bot pauses only that workspace", async () => {

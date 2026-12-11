@@ -8,7 +8,6 @@
  */
 
 import { store } from "../store.js";
-import { discord } from "../discord.js";
 import * as audit from "../audit.js";
 import { fail } from "../routes/http.js";
 import { chatDb } from "./db.js";
@@ -16,6 +15,7 @@ import { chatSettings } from "./settings.js";
 import { withDraft } from "./draft.js";
 import { decide, postAlert } from "./flags.js";
 import { PREVIEW_PATH, SESSION_RE, previewDoc } from "./previewDoc.js";
+import { modChannelProblem } from "./modChannel.js";
 
 /** The draft settings for a preview, validated again (draft.js). */
 export function previewSettings(ns, gid, draft) {
@@ -28,28 +28,8 @@ export function previewSettings(ns, gid, draft) {
   }
 }
 
-const privacy = new Map(); // channel id → { at, result }: a confirmed-private channel is re-checked at most once a minute
-
-/**
- * Why the bot may not post preview requests in the draft’s Moderator Chat, or "" when it may. Besides the stored
- * snapshot, the channel’s privacy is read fresh from Discord (roles, overwrites, members with individual access):
- * only moderators may see it. When that can’t be confirmed, nothing is sent.
- */
-export async function modChannelProblem(g, s) {
-  const c = (g.channels || []).find((x) => x.id === s.flagChannel);
-  if (!c) return "The Moderator Chat channel isn’t in your server any more. Pick it again on the Channel step.";
-  if (c.everyoneCanView !== false) return c.everyoneCanView === true ? `#${c.name} is visible to everyone, so preview requests can’t be sent there. Make it private first.` : `KREO hasn’t checked #${c.name}’s privacy yet. Refresh the channels on the Channel step.`;
-  if (!c.perms?.view || !c.perms?.send) return `The bot can’t post in #${c.name}. Give it View Channel and Send Messages there.`;
-  let hit = privacy.get(c.id);
-  if (!hit || Date.now() - hit.at > 60_000) {
-    let result;
-    try { result = await discord.channelPrivacy(g.guildId, c.id); } catch (e) { result = { private: false, reasons: [`Discord couldn’t be asked (${e.message})`] }; }
-    hit = { at: Date.now(), result };
-    if (result?.private) privacy.set(c.id, hit); // a fixed permission counts at once; only a confirmed result is reused
-  }
-  if (!hit.result?.private) return `#${c.name} isn’t confirmed private to moderators, so no Preview Test messages are sent there: ${(hit.result?.reasons || ["it couldn’t be checked"]).slice(0, 3).join("; ")}. Fix its permissions, then try again.`;
-  return "";
-}
+// The Moderator Chat privacy check is shared with live flag alerts (modChannel.js).
+export { modChannelProblem } from "./modChannel.js";
 
 /** Close the open Preview Test flags of `session` (reset, or the real Moderator Chat switched off). */
 export async function closeSession(ns, session, actor) {

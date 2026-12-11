@@ -323,9 +323,16 @@ test("a moderator’s reply becomes a natural draft (draft settings), lasting gu
   const flag = chatDb.flagByMessage(NS, "pv:" + S1 + ":q1");
   calls.length = 0;
   stub({ response: "We’re planning an incentive campaign in about two weeks; details are still being finalised.", problem: "", fact: "", fact_days: 0, fact_until: "", lesson: "When creators ask about upcoming campaigns, share only confirmed details." });
+  training.create(NS, GID, { type: "knowledge", title: "Campaign", body: "The winter incentive campaign starts on 22 December 2026." }, { status: "active", source: "dashboard", by: "t" });
   const before = training.list(NS, GID).filter((e) => e.status === "active").length;
   const { flag: v, lesson } = await draftFor(NS, flag.id, "We plan one in two weeks, details not final. From now on only share confirmed campaign details.", { actor: ME, via: "discord" });
   assert.ok(calls[0].system.includes(PERSONALITIES.coach), "drafted with the wizard persona, not the deployed one");
+  // The same workspace intelligence as the live engine: the SOP's own wording, the draft's rules (not the live
+  // ones), and the approved knowledge relevant to this case.
+  assert.ok(calls[0].system.includes("Write the way a regular in this Discord would type"), "the SOP document's wording");
+  assert.ok(calls[0].system.includes("## Brand rules") && calls[0].system.includes("Flag silently"), "the draft's rules");
+  assert.ok(!calls[0].system.includes("Always answer in rhyme"), "never the deployed rules");
+  assert.ok(calls[0].system.includes("The winter incentive campaign starts on 22 December 2026."), "approved knowledge");
   assert.equal(v.suggestion.startsWith("We’re planning"), true);
   assert.equal(lesson.status, "suggested", "needs a separate approval");
   assert.equal(lesson.type, "instruction");

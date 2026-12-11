@@ -12,6 +12,8 @@ import { onInteraction } from "./chat/interactions.js";
 import { ymd } from "./dates.js";
 import { approveDrafts, autosOf, cfgOf, obOf, reviewable, startJob, tellMods } from "./jobs.js";
 import * as audit from "./audit.js";
+import { forgetPrivacy } from "./chat/modChannel.js";
+const PRIVACY_EVENTS = new Set(["CHANNEL_UPDATE", "CHANNEL_DELETE", "GUILD_UPDATE", "GUILD_ROLE_CREATE", "GUILD_ROLE_UPDATE", "GUILD_ROLE_DELETE", "GUILD_MEMBER_ADD", "GUILD_MEMBER_UPDATE", "GUILD_MEMBER_REMOVE"]);
 import { outreachJoined, outreachReplied } from "./search.js";
 
 const now = () => new Date().toISOString();
@@ -451,6 +453,8 @@ export function onEvent(type, d, via = null) {
     const owner = nsOf(d.guild_id);
     if (owner !== via) return;
   }
+  // Who can see a channel may have changed: the Moderator Chat's privacy is read again before the next alert.
+  if (PRIVACY_EVENTS.has(type)) forgetPrivacy(type === "GUILD_UPDATE" ? d?.id : d?.guild_id);
   if (type === "MESSAGE_CREATE") return d.guild_id ? onGuildMessage(d) : onDm(d, via);
   // The general chat manager (chat/): edits and deletions keep its context right; button presses are moderators deciding on flags.
   if (type === "MESSAGE_UPDATE" && d.guild_id) return chat.onEdit(via, d);

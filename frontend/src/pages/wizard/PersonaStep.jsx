@@ -123,9 +123,10 @@ export default function PersonaStep({ type, channelName }) {
             {sopOpen && (
               <div className="wz-sop" aria-label="SOP overview (read-only)">
                 <div className="wz-sop-t"><b>{SOP.title}</b><span className="muted">Version {sop.version}{sop.offline ? " · offline copy" : ""}</span></div>
-                <ol>{sop.items.map((c) => {
-                  const by = overrides.get(c.id);
-                  return <li key={c.id} className={by ? "over" : ""}><span>{c.text}</span>{c.kind === "mandatory" ? <span className="wz-req"><Ico name="lock" />Mandatory</span> : !by && <span className="wz-req">Customizable</span>}{by && <span className="wz-over" title={by.text}>{by.source === "flagging" ? "Set on the Flagging step" : "Overridden by custom rule"}</span>}</li>;
+                <ol>{sop.summaries.map((g) => {
+                  const by = [...new Map(g.items.map((id) => overrides.get(id)).filter(Boolean).map((x) => [x.text, x])).values()];
+                  const fixed = g.items.every((id) => sop.items.find((i) => i.id === id)?.kind === "mandatory");
+                  return <li key={g.id} className={by.length ? "over" : ""}><span><b>{g.title}.</b> {g.text}</span>{fixed && <span className="wz-req"><Ico name="lock" />Always applies</span>}{by.length > 0 && <span className="wz-over" title={by.map((x) => x.text).join("\n")}>{by.every((x) => x.source === "flagging") ? "Adjusted on the Flagging step" : "Adjusted by your rules"}</span>}</li>;
                 })}</ol>
                 <p className="muted"><Ico name="lock" />Managed by KREO. It can’t be edited or removed. A custom rule can take priority over a customizable instruction for your workspace only; required safety, privacy and permission instructions always apply.</p>
               </div>

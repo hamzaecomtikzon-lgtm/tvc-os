@@ -9,13 +9,14 @@
 import { isPreviewFlag, previewEvent, previewKey, previewLive } from "./previewDoc.js";
 import { createHash } from "node:crypto";
 import { store } from "../store.js";
-import { discord } from "../discord.js";
+import { discord, inWorkspace } from "../discord.js";
 import * as audit from "../audit.js";
 import { quietText } from "../jobs/shared.js";
 import { fail } from "../routes/http.js";
 import { chatDb } from "./db.js";
+import { modChannelProblem } from "./modChannel.js";
 import { CATEGORIES, hasPlaceholder } from "./prompt.js";
-import { riskRank } from "./settings.js";
+import { SCALE, chatSettings, riskRank } from "./settings.js";
 
 const RISK_LABEL = { low: "🟢 Low", medium: "🟡 Medium", high: "🟠 High", critical: "🔴 Critical" };
 const DONE = { approved: "✅ Approved", edited: "✏️ Edited and sent", rejected: "🚫 Response rejected", dismissed: "🗑️ Dismissed" };
@@ -40,6 +41,8 @@ export function flagView(f) {
     user: { id: f.user_id, username: f.username, name: f.display_name },
     content: f.content, context: JSON.parse(f.context || "[]"), channelId: f.channel_id, channelName: f.channel_name || "", messageUrl: urlOf(f),
     createdAt: f.created_at, decidedAt: f.decided_at, decidedBy: f.decided_by, decidedVia: f.decided_via, responseText: f.response_text || "",
+    alertError: f.mod_message_id || f.related_to ? "" : f.alert_error || "",
+    relatedTo: f.related_to || null, releasedFrom: f.released_from || null,
   };
 }
 
@@ -111,7 +114,14 @@ function buttons(f) {
 export async function refreshAlert(ns, id) {
   const f = chatDb.flag(ns, id);
   if (!f?.mod_message_id) return;
-  await discord.edit(f.mod_channel_id, f.mod_message_id, { content: alertText(f), components: buttons(f), allowed_mentions: { parse: [] } }).catch(() => null);
+  // The alert repeats the creator's message: only re-written where the channel is still confirmed private. Otherwise
+  // the details are taken out of the old alert too, and the case is handled from the dashboard.
+  const g = store.get(ns, "discord/" + f.guild_id);
+  const why = g ? await modChannelProblem(g, { ...chatSettings(ns, f.guild_id), flagChannel: f.mod_channel_id }, "live") : "The server isn’t connected.";
+  const msg = why
+    ? { content: `🚩 Flag #${f.id}: details hidden because this channel can’t be confirmed private right now (${why}). Handle it in the KREO dashboard under Approvals.`, components: [] }
+    : { content: alertText(f), components: buttons(f) };
+  await discord.edit(f.mod_channel_id, f.mod_message_id, { ...msg, allowed_mentions: { parse: [] } }).catch(() => null);
 }
 
 /**
@@ -133,15 +143,28 @@ export async function raiseFlag(ns, g, s, m, f) {
       dedupe: FLOODS.has(f.category) ? createHash("sha1").update(m.author_id + "|" + m.content.trim().toLowerCase()).digest("hex") : null,
     });
     if (!row) return null;
-    if (f.ask) chatDb.flagAsk(ns, row.id, f.ask);
+    // The same general question (a restock, a schedule) already waiting on the moderators: this case is kept, linked to
+    // that one, and the moderators aren't asked again. Only when the AI names that open case as the same question (a
+    // shared topic label is not enough); never for a member's own matter, a high risk or other categories.
+    if (f.shared) chatDb.flagShared(ns, row.id);
+    const twin = f.shared && f.sameAs && riskRank(f.risk) < riskRank("high") ? chatDb.sharedCase(ns, g.guildId, f.sameAs, row.id) : null;
+    if (f.topic) chatDb.flagTopic(ns, row.id, f.topic);
+    if (twin) chatDb.flagRelated(ns, row.id, twin);
+    if (f.ask && !twin) chatDb.flagAsk(ns, row.id, f.ask);
     audit.log(ns, audit.BOT, {
       category: "moderation", action: "flag.raise", target: "flag:" + row.id, label: `${row.display_name} · ${CATEGORIES[row.category]}`,
       summary: `Flagged a message from ${row.display_name} in #${row.channel_name || "general chat"} for the moderators: ${row.reason}`,
       details: { risk: row.risk, category: row.category, userId: row.user_id, messageUrl: urlOf(row), source: row.source },
     });
-    if (s.flagChannel) {
-      const posted = await postAlert(ns, row.id, s.flagChannel);
-      if (!posted.ok) console.error("[chat flags]", posted.error);
+    // The alert carries the creator's message: only to a Moderator Chat confirmed private right now (the same check as
+    // Preview Test requests). Otherwise the case waits in Approvals with the reason, and nothing is posted.
+    if (s.flagChannel && !twin) {
+      const why = await modChannelProblem(g, s, "live");
+      const posted = why ? { ok: false, error: why } : await postAlert(ns, row.id, s.flagChannel);
+      if (!posted.ok) {
+        chatDb.flagAlertError(ns, row.id, why || `Discord didn’t accept the alert: ${posted.error}`);
+        console.error("[chat flags]", why || posted.error);
+      }
     }
     signal(ns, g.guildId);
     return chatDb.flag(ns, row.id);
@@ -211,8 +234,41 @@ export async function decide(ns, id, action, { text = "", actor, via }) {
   // The AI's draft was rewritten or thrown out: counted on the topic, so repeated corrections surface as a suggestion.
   if (!preview && f.topic && f.suggestion && (status === "rejected" || (status === "edited" && body !== f.suggestion))) chatDb.topicCorrected(ns, f.guild_id, f.topic);
   await refreshAlert(ns, f.id);
+  if (!preview) await releaseLinked(ns, f, status, body);
   signal(ns, f.guild_id);
   return flagView(chatDb.flag(ns, f.id));
+}
+
+/**
+ * The case other members' identical questions were waiting on was decided: they are never left behind. Each becomes
+ * a case of its own again, with the answer that was sent as its suggested reply, and gets its alert now.
+ */
+async function releaseLinked(ns, f, status, body) {
+  const linked = chatDb.linkedTo(ns, f.id);
+  if (!linked.length) return;
+  const g = store.get(ns, "discord/" + f.guild_id), s = chatSettings(ns, f.guild_id);
+  for (const x of linked) {
+    chatDb.release(ns, x.id, f.id, status === "approved" || status === "edited" ? body : "");
+    const what = status === "waiting" ? `Case #${f.id} has waited too long` : `Case #${f.id} was ${status}`;
+    audit.log(ns, audit.BOT, { category: "moderation", action: "flag.raise", target: "flag:" + x.id, label: `${x.display_name} · ${CATEGORIES[x.category] || x.category}`, summary: `${what}: the same question from ${x.display_name} is now its own case${body ? ", with that answer as the suggested reply" : ""}` });
+    if (!g || !s.flagChannel) continue;
+    const why = await modChannelProblem(g, s, "live");
+    const posted = why ? { ok: false, error: why } : await postAlert(ns, x.id, s.flagChannel);
+    if (!posted.ok) chatDb.flagAlertError(ns, x.id, why || `Discord didn’t accept the alert: ${posted.error}`);
+  }
+}
+
+/** How long a linked case may wait on an open original before it gets its own alert (background, engine tick). */
+export const LINK_WAIT_MS = 2 * 3600_000 * SCALE;
+/** Release linked cases whose original was decided (any way) or is still open after LINK_WAIT_MS. */
+export async function releaseStaleLinks(now = Date.now()) {
+  const byCase = new Map();
+  for (const r of chatDb.staleLinks(new Date(now - LINK_WAIT_MS).toISOString())) byCase.set(r.ns + "|" + r.related_to, r);
+  for (const r of byCase.values()) {
+    const o = chatDb.flag(r.ns, r.related_to);
+    if (!o) continue;
+    await inWorkspace(r.ns, () => releaseLinked(r.ns, o, o.status === "open" || o.status === "deciding" ? "waiting" : o.status, o.status === "approved" || o.status === "edited" ? o.response_text || "" : ""));
+  }
 }
 
 /** Someone without the right to moderate tried to act on a flag: refused, and written down. */

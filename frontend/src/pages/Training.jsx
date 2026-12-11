@@ -5,11 +5,11 @@ import { api } from "../services/api.js";
 import { fmtTime } from "../lib/format.js";
 import { Empty, Ico, PageHead, Skel, Tabs } from "../components/ui.jsx";
 
-const TABS = [["instruction", "Instructions"], ["knowledge", "Knowledge"], ["example", "Examples"], ["suggested", "Suggestions"], ["history", "History"], ["test", "Test the AI"]];
-const KIND = { instruction: "Instruction", knowledge: "Knowledge", example: "Example" };
+const TABS = [["instruction", "Instructions"], ["knowledge", "Knowledge"], ["tone", "Tone"], ["example", "Examples"], ["suggested", "Suggestions"], ["history", "History"], ["test", "Test the AI"]];
+const KIND = { instruction: "Instruction", knowledge: "Knowledge", example: "Example", tone: "Tone" };
 const STATE = { active: ["Active", "good"], suggested: ["Waiting for approval", "warn"], disabled: ["Disabled", "line"], rejected: ["Rejected", "line"] };
-const SOURCE = { dashboard: "Added here", discord: "From Discord", correction: "From a moderator’s correction", ai: "Suggested by the AI" };
-const PURPOSE = { decision: "Chat replies", review: "Review of skipped messages", learning: "Learning suggestions", training: "Checking new training", draft: "Moderator instructions", teach: "Training from Discord", test: "Tests on this page" };
+const SOURCE = { dashboard: "Added here", discord: "From Discord", correction: "From a moderator’s correction", ai: "Suggested by the AI", observed: "Learned from a conversation" };
+const PURPOSE = { decision: "Chat replies", review: "Review of skipped messages", learning: "Learning suggestions", training: "Checking new training", draft: "Moderator instructions", teach: "Training from Discord", observe: "Learning from conversations", test: "Tests on this page" };
 const dateIn = (iso) => (iso ? iso.slice(0, 10) : "");
 
 export default function Training() {
@@ -26,13 +26,14 @@ export default function Training() {
       let res = await api("POST", "/chat/training" + (id ? "/" + id : ""), body);
       if (res.needsReview) {
         const notes = [...res.conflicts.map((c) => "Conflicts with #" + c.id + ": " + c.why), ...res.duplicates.map((c) => "Similar to #" + c.id + ": " + c.why)];
-        if (!window.confirm(notes.join("\n") + "\n\nTurn it on anyway? You can disable the older entry afterwards.")) { await load(); return null; }
-        res = await api("POST", "/chat/training/" + res.entry.id, { action: "approve", confirm: true });
+        if (!window.confirm(notes.join("\n") + "\n\nTurn it on anyway? Where they differ, the new entry takes priority. The older entry is kept, and you can disable it afterwards.")) { await load(); return null; }
+        res = await api("POST", "/chat/training/" + res.entry.id, { action: body?.action === "approveGroup" ? "approveGroup" : "approve", confirm: true });
       }
       await load();
       return res;
     } catch (e) {
       toast(e.message);
+      await load(); // the reason is kept on the entry (a check that couldn't run, or what blocks it)
       return null;
     }
   };
@@ -65,6 +66,13 @@ export default function Training() {
           <List items={of("knowledge")} manage={data.canManage} act={act} empty="No knowledge entries yet. Example: “Coaching calls are every Tuesday at 6pm ET in #coaching.”" />
         </>
       )}
+      {tab === "tone" && (
+        <>
+          <div className="tile"><p className="muted">How your community manager should sound, on top of the persona you picked. Tone preferences apply to every reply and moderator draft. Where one contradicts KREO’s default style, it replaces it, or makes an exception to it; KREO’s safety, privacy and flagging rules never change.</p></div>
+          <Composer type="tone" can={data.canSuggest} manage={data.canManage} act={act} />
+          <List items={of("tone")} manage={data.canManage} act={act} empty="No tone preferences yet. Example: “Acknowledge a creator’s frustration before giving advice.”" />
+        </>
+      )}
       {tab === "example" && (
         <>
           <Composer type="example" can={data.canSuggest} manage={data.canManage} act={act} />
@@ -73,7 +81,8 @@ export default function Training() {
       )}
       {tab === "suggested" && (
         <>
-          {data.canManage && <div className="acts" style={{ marginBottom: 12 }}><button className="btn" type="button" onClick={async () => { try { const r = await api("POST", "/chat/training/learn"); toast(r.created.length ? r.created.length + " new suggestion" + (r.created.length === 1 ? "" : "s") : "Nothing new to suggest right now"); await load(); } catch (e) { toast(e.message); } }}><Ico name="spark" />Look for new suggestions</button><span className="muted" style={{ fontSize: "var(--text-small)" }}>The AI also checks by itself once a day, when a topic keeps going unanswered.</span></div>}
+          {data.canManage && <div className="acts" style={{ marginBottom: 12 }}><button className="btn" type="button" onClick={async () => { try { const r = await api("POST", "/chat/training/learn"); toast(r.created.length ? r.created.length + " new suggestion" + (r.created.length === 1 ? "" : "s") : "Nothing new to suggest right now"); await load(); } catch (e) { toast(e.message); } }}><Ico name="spark" />Look for new suggestions</button><span className="muted" style={{ fontSize: "var(--text-small)" }}>The AI also checks by itself once a day, when a topic keeps going unanswered, and reads what moderators say in the chat and the Moderator Chat in batches.</span></div>}
+          {data.canManage && data.learning && <label className="muted" style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 12, fontSize: "var(--text-small)" }}><input type="checkbox" checked={data.learning.autoTemporary} onChange={async (ev) => { try { await api("POST", "/chat/training/settings", { autoTemporary: ev.target.checked }); await load(); } catch (e) { toast(e.message); } }} /><span>Turn on dated facts by themselves when a server admin states them (for example “the call moved to Wednesday this week”), if they pass the same check as an approval and expire within 30 days. Rules, tone, corrections and sensitive facts always wait for approval.</span></label>}
           <List items={waiting} manage={data.canManage} suggest={data.canSuggest} act={act} empty="Nothing waiting. Suggestions from moderators and from the AI’s own observations appear here for approval." />
           {data.topics.length > 0 && (
             <div className="tile" style={{ marginTop: 14 }}>
@@ -110,7 +119,7 @@ function Composer({ type, can, manage, act, entry, done }) {
   if (!can) return null;
   return (
     <div className="tile">
-      {!entry && <div className="sec-t">{type === "instruction" ? "Teach a behaviour" : type === "knowledge" ? "Add knowledge" : "Add an example or correction"}</div>}
+      {!entry && <div className="sec-t">{type === "instruction" ? "Teach a behaviour" : type === "knowledge" ? "Add knowledge" : type === "tone" ? "Teach a tone preference" : "Add an example or correction"}</div>}
       {type === "example" ? (
         <>
           <label className="field">What the creator wrote<textarea className="input" value={f.message || ""} onChange={(e) => set({ message: e.target.value })} placeholder="My videos aren’t making sales" /></label>
@@ -119,8 +128,8 @@ function Composer({ type, can, manage, act, entry, done }) {
           <label className="field">Why (helps the AI apply it to similar messages)<input className="input" value={f.why || ""} onChange={(e) => set({ why: e.target.value })} placeholder="A creator describing a problem wants help even without a question" /></label>
         </>
       ) : (
-        <label className="field">{type === "instruction" ? "Instruction, in your own words" : "The fact"}
-          <textarea className="input" value={f.body} onChange={(e) => set({ body: e.target.value })} placeholder={type === "instruction" ? "Congratulate creators when they share a milestone, in one short line." : "The December incentive campaign starts on 22 Dec. Details will be posted in #announcements."} />
+        <label className="field">{type === "instruction" ? "Instruction, in your own words" : type === "tone" ? "How the AI should sound" : "The fact"}
+          <textarea className="input" value={f.body} onChange={(e) => set({ body: e.target.value })} placeholder={type === "instruction" ? "Congratulate creators when they share a milestone, in one short line." : type === "tone" ? "Use fewer emojis and skip motivational slogans." : "The December incentive campaign starts on 22 Dec. Details will be posted in #announcements."} />
         </label>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
@@ -137,10 +146,12 @@ function Composer({ type, can, manage, act, entry, done }) {
 
 function List({ items, manage, suggest, act, empty }) {
   if (!items.length) return <div className="tile"><Empty title="Nothing here yet">{empty}</Empty></div>;
-  return items.map((e) => <Entry key={e.id + e.updatedAt} e={e} manage={manage} suggest={suggest} act={act} />);
+  // Parts suggested together from one moderator message, and how many of them are listed here.
+  const parts = (e) => (e.data.group ? items.filter((x) => x.data.group === e.data.group).length : 0);
+  return items.map((e) => <Entry key={e.id + e.updatedAt} e={e} parts={parts(e)} manage={manage} suggest={suggest} act={act} />);
 }
 
-function Entry({ e, manage, suggest, act }) {
+function Entry({ e, parts = 0, manage, suggest, act }) {
   const [edit, setEdit] = useState(false);
   const [label, cls] = e.expired ? ["Expired", "line"] : STATE[e.status];
   const issues = e.status === "suggested" ? [...(e.data.conflicts || []), ...(e.data.duplicates || [])] : [];
@@ -153,6 +164,9 @@ function Entry({ e, manage, suggest, act }) {
         {e.type === "instruction" && <span className="pill line">{e.scope === "always" ? "Always" : "Only when relevant"}</span>}
         <span className="pill line">{SOURCE[e.source] || e.source}</span>
         {e.expiresAt && !e.expired && <span className="pill line">Until {dateIn(e.expiresAt)}</span>}
+        {e.state === "replaced" && <span className="pill line" title="Kept for history. It is not switched back on when its replacement ends.">Replaced by #{e.replacedBy}</span>}
+        {e.state === "scheduled" && <span className="pill line">Starts {dateIn(e.startsAt)}</span>}
+        {parts > 1 && <span className="pill line">1 of {parts} parts from one message</span>}
       </div>
       {e.type === "example" ? (
         <>
@@ -168,11 +182,28 @@ function Entry({ e, manage, suggest, act }) {
         </>
       )}
       {e.data.reason && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Why: {e.data.reason}</p>}
+      {e.data.origin?.message && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>{e.data.origin.preview ? "From a Preview Test, " : "From "}{e.data.origin.by || "a moderator"}’s message: “{e.data.origin.message}”</p>}
+      {(e.data.overrides || []).map((o) => <p key={o.id} style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>{o.mode === "exception" ? "Exception to KREO’s default:" : "Replaces KREO’s default:"}</b> {o.text}{e.status === "active" ? "" : " (once approved)"}</p>)}
+      {e.data.supersedes?.length > 0 && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Takes priority over {e.data.supersedes.map((n) => "#" + n).join(", ")} where they differ.</p>}
+      {e.status === "suggested" && (e.data.blocked || []).map((b) => <p key={b.id} className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Can’t be approved: it would change “{b.text}”, which {b.locked ? "only a brand rule in the General Chat settings can change" : "KREO always keeps"}.</p>)}
+      {e.data.validation?.error && <p className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Not checked yet: {e.data.validation.error}</p>}
+      {(e.data.batchConflicts || []).length > 0 && e.status === "suggested" && <p className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Contradicts another part of the same message. Edit or reject one of them.</p>}
+      {e.data.pendingEdit && (
+        <div className="hint warn" style={{ marginTop: 8 }}>
+          <b>Proposed change{e.data.pendingEdit.by ? " by " + e.data.pendingEdit.by : ""}</b> (the approved version above stays in use until this is checked and approved):
+          <p style={{ whiteSpace: "pre-wrap", marginTop: 4 }}>{e.data.pendingEdit.body || e.data.pendingEdit.data?.preferred}</p>
+          {e.data.pendingEdit.validation?.error && <p className="err" style={{ fontSize: "var(--text-small)" }}>Not checked yet: {e.data.pendingEdit.validation.error}</p>}
+          {[...(e.data.pendingEdit.check?.blocked || []).map((b) => "It would change “" + b.text + "”, which can’t be changed by training."), ...(e.data.pendingEdit.check?.ruleConflicts || []).map((r) => "It contradicts your brand rule “" + r.text + "”."), ...[...(e.data.pendingEdit.check?.conflicts || []), ...(e.data.pendingEdit.check?.duplicates || [])].map((c) => "Check against #" + c.id + ": " + c.why)].map((m, i) => <p key={i} className="muted" style={{ fontSize: "var(--text-small)" }}>{m}</p>)}
+          {manage && <div className="acts"><button className="btn primary" type="button" onClick={() => act(e.id, { action: "approve" })}><Ico name="check" />Check and approve the change</button><button className="btn ghost" type="button" onClick={() => act(e.id, { action: "discardEdit" })}>Discard the change</button></div>}
+        </div>
+      )}
+      {e.status === "suggested" && (e.data.ruleConflicts || []).map((r) => <p key={r.id} className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Contradicts your brand rule “{r.text}”. Change that rule in the General Chat settings, or edit this entry.</p>)}
       {e.status === "suggested" && e.data.replaces?.length > 0 && <p style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>Approving this turns off {e.data.replaces.map((n) => "#" + n).join(", ")}</b> (they are kept, disabled, and can be turned back on). Check that no rule got lost first.</p>}
       {issues.map((c, i) => <p key={i} className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Check against #{c.id}: {c.why}</p>)}
       <p className="muted" style={{ fontSize: "var(--text-micro)", marginTop: 8 }}>{e.createdBy ? "By " + e.createdBy + " · " : ""}{e.approvedBy ? "approved by " + e.approvedBy + " · " : ""}updated {fmtTime(e.updatedAt)}</p>
       <div className="acts">
-        {manage && e.status === "suggested" && <button className="btn primary" type="button" disabled={e.type !== "example" && !e.body} onClick={() => act(e.id, { action: "approve" })}><Ico name="check" />Approve</button>}
+        {manage && e.status === "suggested" && parts > 1 && <button className="btn primary" type="button" onClick={() => act(e.id, { action: "approveGroup" })}><Ico name="check" />Approve all {parts}</button>}
+        {manage && e.status === "suggested" && <button className={"btn" + (parts > 1 ? "" : " primary")} type="button" disabled={e.type !== "example" && !e.body} onClick={() => act(e.id, { action: "approve" })}><Ico name="check" />{parts > 1 ? "Approve this part" : "Approve"}</button>}
         {mayEdit && <button className="btn" type="button" onClick={() => setEdit(true)}>Edit</button>}
         {manage && e.status === "active" && <button className="btn" type="button" onClick={() => act(e.id, { action: "disable" })}>Disable</button>}
         {manage && e.status === "disabled" && <button className="btn" type="button" onClick={() => act(e.id, { action: "approve" })}>Turn on</button>}

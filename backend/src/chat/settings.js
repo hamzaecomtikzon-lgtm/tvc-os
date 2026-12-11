@@ -5,19 +5,13 @@
  */
 import { autosOf, cfgOf } from "../jobs/shared.js";
 import { store } from "../store.js";
+import { PERSONA_DOCS } from "../intelligence/documents.js";
 
 export const LEVELS = ["low", "balanced", "high"];
-export const PERSONALITIES = {
-  friendly: "Warm, upbeat and approachable, like a community manager who knows everyone by name.",
-  professional: "Clear, calm and polished. Friendly, but never slangy or over-excited.",
-  hype: "High energy and encouraging. Celebrates wins and keeps creators motivated, without being cringe.",
-  chill: "Laid-back and low-key. Short, relaxed answers, light humor.",
-  // The setup wizard's personas ("friendly" above is its Friendly Community Manager). Style only: the SOP, the
-  // brand's rules and the facts the AI may state are the same whichever persona is chosen.
-  coach: "Supportive coach: empathetic and encouraging, with a warm, semi-casual tone. When a creator is struggling, name the difficulty in a few words, then guide them to one concrete next step they can try today. Celebrate real progress briefly; never end with pep-talk slogans or generic motivation.",
-  advisor: "Direct performance advisor: concise, practical and results-focused, slightly more formal than casual. Lead with the most likely cause or the next action (views, product clicks, hook, pitch, call to action, conversion), skip small talk and filler, and rarely use emoji. Specific beats encouraging.",
-  calm: "Calm moderator: neutral, patient and professional. Keep an even, respectful tone, de-escalate tension, restate the community guidelines plainly when needed, and avoid slang, jokes and emoji. Clear and fair, never cold.",
-};
+// Persona tones come only from KREO's persona documents (intelligence/docs/personas): the four wizard personas
+// ("friendly" is the Friendly Community Manager) and the older ones kept for workspaces that chose them before.
+// Style only: the SOP, the brand's rules and the facts the AI may state are the same whichever persona is chosen.
+export const PERSONALITIES = Object.fromEntries(Object.values(PERSONA_DOCS).map((p) => [p.key, p.tone]));
 export const RISKS = ["low", "medium", "high", "critical"];
 export const riskRank = (r) => Math.max(0, RISKS.indexOf(r));
 

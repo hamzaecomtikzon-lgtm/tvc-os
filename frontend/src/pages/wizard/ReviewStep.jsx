@@ -130,7 +130,7 @@ export default function ReviewStep({ type, channelName }) {
                   ? <button className="btn ghost sm" type="button" aria-expanded={sopOpen} onClick={() => setSopOpen(!sopOpen)}>{sopOpen ? "Hide SOP" : "View SOP"}</button>
                   : <button className="btn ghost sm" type="button" onClick={() => go(r.step)}>Edit</button>}
                 {r.sop && sopOpen && (
-                  <div className="wz-rv-sop"><span className="wz-req"><Ico name="lock" />Predefined · read-only</span><ol>{sop.items.map((c) => <li key={c.id} className={over.has(c.id) ? "over" : ""}><span>{c.text}</span>{over.has(c.id) && <span className="wz-over" title={"Custom rule: " + over.get(c.id).text}>Overridden by custom rule</span>}</li>)}</ol></div>
+                  <div className="wz-rv-sop"><span className="wz-req"><Ico name="lock" />Predefined · read-only</span><ol>{sop.summaries.map((g) => { const by = [...new Set(g.items.filter((id) => over.has(id)).map((id) => over.get(id).text))]; return <li key={g.id} className={by.length ? "over" : ""}><span><b>{g.title}.</b> {g.text}</span>{by.length > 0 && <span className="wz-over" title={"Your rules: " + by.join("\n")}>Adjusted by your rules</span>}</li>; })}</ol></div>
                 )}
               </li>
             ))}
