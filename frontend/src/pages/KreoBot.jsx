@@ -21,17 +21,24 @@ export default function KreoBot() {
   const [busy, setBusy] = useState("");
   const [sentAt, setSentAt] = useState(0);
 
-  const load = useCallback(async () => {
+  // `fresh` asks Discord for the bot's current name and avatar instead of the server's short-lived copy.
+  const load = useCallback(async (fresh = false) => {
     try {
-      setSt(await api("GET", "/kreo/status"));
+      setSt(await api("GET", fresh ? "/kreo/status?fresh=1" : "/kreo/status"));
       setError(null);
     } catch (e) {
       setError(e);
     }
   }, []);
-  useEffect(() => { if (conn.platformAdmin) load(); }, [conn.platformAdmin, load]);
+  useEffect(() => { if (conn.platformAdmin) load(true); }, [conn.platformAdmin, load]);
   // Keep the connection badge honest while the page is open.
   useEffect(() => { if (!st?.configured) return undefined; const t = setInterval(load, 15_000); return () => clearInterval(t); }, [st?.configured, load]);
+
+  const refresh = async () => {
+    setBusy("refresh");
+    await load(true);
+    setBusy("");
+  };
 
   const act = async (action) => {
     setBusy(action);
@@ -64,9 +71,9 @@ export default function KreoBot() {
       <div className="kb">
         {/* Always visible: who KREO is, whether it's online, and the connection controls. */}
         <section className="card2 kb-bar">
-          <div className="kb-av">{st.bot?.avatar ? <img src={st.bot.avatar} alt="" /> : <b>K</b>}</div>
+          <div className="kb-av">{st.bot?.avatar ? <img src={st.bot.avatar} alt="" /> : <b>{(st.bot?.name || BRAND)[0].toUpperCase()}</b>}</div>
           <div className="kb-who">
-            <h3>{st.bot?.name || "KREO"} {st.bot && <span className="pill">APP</span>}</h3>
+            <h3>{st.bot?.name || BRAND} {st.bot && <span className="pill">APP</span>}</h3>
             <span className="muted">{st.bot ? `Bot id ${st.bot.id}` : "No bot token yet"}</span>
           </div>
           <span className={"pill " + state[0]}>{state[0] === "good" && <i className="dot-ok" />}{state[1]}</span>
@@ -76,7 +83,8 @@ export default function KreoBot() {
               {g.connected || g.running
                 ? <button className="btn sm" type="button" disabled={!!busy} onClick={() => act("disconnect")}>{busy === "disconnect" ? "Disconnecting…" : "Disconnect"}</button>
                 : <button className="btn sm" type="button" disabled={!!busy || g.off} onClick={() => act("connect")}><Ico name="plug" />{busy === "connect" ? "Connecting…" : "Connect"}</button>}
-              <button className="iconbtn" type="button" title="Restart" aria-label="Restart" disabled={!!busy || g.off} onClick={() => act("restart")}><Ico name="redo" /></button>
+              <button className="btn sm" type="button" title="Disconnect and connect again with a new session" disabled={!!busy || g.off} onClick={() => act("restart")}>{busy === "restart" ? "Restarting…" : "Restart"}</button>
+              <button className="iconbtn" type="button" title="Refresh name, avatar and status from Discord" aria-label="Refresh" disabled={!!busy} onClick={refresh}><Ico name="redo" /></button>
             </div>
           )}
           {st.error && <p className="kb-err">{st.error}</p>}

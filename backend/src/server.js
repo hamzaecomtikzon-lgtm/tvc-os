@@ -100,7 +100,7 @@ async function route(req, res) {
   }
   if (p === "/api/creator-search" || p.startsWith("/api/creator-search/")) return send(res, 200, await (isSourcePath(p) ? sourcesRoute : searchRoute)({ p, m, user, url, readJson: () => readJson(req) }));
   if (p === "/api/kreo/invite" || p === "/api/kreo/settings" || p.startsWith("/api/kreo/creators")) return send(res, 200, await creatorsRoute({ p, m, user, url, readJson: () => readJson(req) }));
-  if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req) }));
+  if (p.startsWith("/api/kreo/")) return send(res, 200, await kreoRoute({ p, m, user, readJson: () => readJson(req), fresh: url.searchParams.get("fresh") === "1" }));
 
   // Signed-in route groups, in this order: settings (audit log, config, CRM connection), the AI builders
   // and card colors, account and team, then documents and live updates (routes/*.js). Each one answers

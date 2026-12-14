@@ -40,7 +40,7 @@ export function useKreoConnection() {
 
 const Avatar = ({ k, size = 40 }) => (
   <span className="kc-av" style={{ width: size, height: size }}>
-    {k.bot?.avatar ? <img src={k.bot.avatar} alt="" /> : "K"}
+    {k.bot?.avatar ? <img src={k.bot.avatar} alt="" /> : (k.bot?.name || "K")[0].toUpperCase()}
   </span>
 );
 

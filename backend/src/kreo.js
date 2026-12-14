@@ -29,7 +29,11 @@ import { sql } from "./store.js";
 export const KREO_PERMISSIONS = String((1 << 10) | (1 << 11) | (1 << 14) | (1 << 16)); // 84992
 const COLOR = 0x5b4cf5; // KREO purple, the stripe on its message cards
 
-export const kreo = createDiscord({ tokenVar: "KREO_DISCORD_BOT_TOKEN", clientIdVar: "KREO_DISCORD_CLIENT_ID", invitePermissions: KREO_PERMISSIONS });
+// Discord is the source of truth for its name and avatar: re-read at most every 5 minutes, on demand
+// (page open, refresh, connect/restart), and straight from the gateway when Discord says it changed.
+export const kreo = createDiscord({ tokenVar: "KREO_DISCORD_BOT_TOKEN", clientIdVar: "KREO_DISCORD_CLIENT_ID", invitePermissions: KREO_PERMISSIONS, identityTtlMs: 5 * 60_000 });
+/** The official bot's name and avatar as Discord has them (Discord's default avatar when none is uploaded). */
+const identity = (bot) => (bot ? { ...bot, avatar: bot.avatar || bot.avatarDefault || null } : null);
 // Servers (to know where it is) and direct messages. Server Members is added when it's on in the portal.
 export const kreoGateway = createGateway(kreo, { baseIntents: INTENT.GUILDS | INTENT.DMS, offVar: "KREO_DISCORD_GATEWAY", browser: "kreo-official" });
 
@@ -80,6 +84,7 @@ export const kreoMemberHooks = [];
 
 export async function onKreoEvent(type, d) {
   if (type === "READY") {
+    kreo.remember(d.user);
     live.clear();
     for (const g of d.guilds || []) live.set(g.id, { id: g.id, name: g.name || "", members: null });
   } else if (type === "GUILD_CREATE" || type === "GUILD_UPDATE") {
@@ -88,6 +93,8 @@ export async function onKreoEvent(type, d) {
   } else if (type === "GUILD_DELETE") {
     if (!d.unavailable) live.delete(d.id);
     inGuildCache.delete(d.id);
+  } else if (type === "USER_UPDATE") {
+    kreo.remember(d); // the bot's own name or avatar changed in the Developer Portal
   } else if (type === "GUILD_MEMBER_ADD") {
     if (d.user?.bot) return;
     for (const hook of kreoMemberHooks) await Promise.resolve(hook(d)).catch((e) => console.error("[kreo member hook]", e.message));
@@ -106,12 +113,12 @@ async function guildList() {
   return rows.map((g) => ({ id: g.id, name: g.name, members: g.approximate_member_count ?? live.get(g.id)?.members ?? null, icon: g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=64` : null }));
 }
 
-async function status() {
-  const info = await kreo.info();
+async function status({ fresh = false } = {}) {
+  const info = await kreo.info({ fresh });
   const out = {
     configured: kreo.configured(),
     clientIdSet: Boolean((process.env.KREO_DISCORD_CLIENT_ID || "").trim()),
-    bot: info.bot || null,
+    bot: identity(info.bot),
     error: info.error || null,
     inviteUrl: info.inviteUrl || null,
     permissions: KREO_PERMISSIONS,
@@ -294,7 +301,7 @@ export async function kreoConnection(guildId, { fresh } = {}) {
   if (!kreo.configured()) return { available: false };
   const info = await kreo.info();
   if (!info.configured) return { available: false };
-  const out = { available: true, bot: { name: info.bot?.name || "KREO", avatar: info.bot?.avatar || null }, guildId: guildId || null, inGuild: null, inviteUrl: null };
+  const out = { available: true, bot: { name: info.bot?.name || "KREO", avatar: identity(info.bot)?.avatar || null }, guildId: guildId || null, inGuild: null, inviteUrl: null };
   if (!/^\d{17,20}$/.test(guildId || "")) return out;
   out.inviteUrl = info.inviteUrl ? `${info.inviteUrl}&guild_id=${guildId}&disable_guild_select=true` : null;
   out.inGuild = await kreoIn(guildId, fresh);
@@ -302,9 +309,9 @@ export async function kreoConnection(guildId, { fresh } = {}) {
 }
 
 /* ---------- routes (platform admins only) ---------- */
-export async function kreoRoute({ p, m, user, readJson }) {
+export async function kreoRoute({ p, m, user, readJson, fresh = false }) {
   if (!isPlatformAdmin(user)) throw fail(404, "Not found.", "not_found"); // invisible to everyone else
-  if (p === "/api/kreo/status" && m === "GET") return status();
+  if (p === "/api/kreo/status" && m === "GET") return status({ fresh });
   const mem = /^\/api\/kreo\/guilds\/(\d{17,20})\/members$/.exec(p);
   if (mem && m === "GET") {
     if (!kreo.configured()) throw fail(503, "The KREO bot token isn’t set.", "not_configured");
@@ -337,7 +344,7 @@ export async function kreoRoute({ p, m, user, readJson }) {
     else if (action === "restart") await kreoGateway.restart();
     else throw fail(400, "Unknown action.");
     console.log(`KREO bot: ${action} by ${user.email}`);
-    return status();
+    return status({ fresh: true });
   }
   throw fail(404, "Not found.", "not_found");
 }

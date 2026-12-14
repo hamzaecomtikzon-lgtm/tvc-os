@@ -35,7 +35,7 @@ const baseName = (n) => String(n).replace(/^.*・/, "").replace(/^[^a-z0-9]+/i, 
  * bot) never share state. `invitePermissions` is what the "add to server" link asks for.
  * `getToken` replaces the env var for a brand's own bot (its token is kept encrypted, see brandBots.js).
  */
-export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS, getToken = null, missing = null, onAuthError = null } = {}) {
+export function createDiscord({ tokenVar = "DISCORD_BOT_TOKEN", clientIdVar = null, invitePermissions = INVITE_PERMISSIONS, getToken = null, missing = null, onAuthError = null, identityTtlMs = Infinity } = {}) {
 const token = () => (getToken ? getToken() : process.env[tokenVar] || "").trim();
 const where = getToken ? "your bot token in Settings → Bot" : `${tokenVar} in backend/.env`;
 
@@ -64,9 +64,19 @@ async function call(method, path, body) {
 }
 
 let me = null; // the bot's own user, cached after the first call
-async function self() {
-  return (me ||= await call("GET", "/users/@me"));
+let meAt = 0; // when `me` was read; it stays good for `identityTtlMs` (forever by default)
+async function self(fresh = false) {
+  if (!me || fresh || Date.now() - meAt > identityTtlMs) {
+    me = await call("GET", "/users/@me");
+    meAt = Date.now();
+  }
+  return me;
 }
+/** Discord's own default avatar for a user who hasn't uploaded one (what Discord itself shows). */
+const defaultAvatar = (u) => {
+  const i = u.discriminator && u.discriminator !== "0" ? Number(u.discriminator) % 5 : Number((BigInt(u.id) >> 22n) % 6n);
+  return `https://cdn.discordapp.com/embed/avatars/${i}.png`;
+};
 
 /** Effective permissions of the bot in one channel. */
 /** Whether a role can see a channel: @everyone plus that role, with the channel's own overwrites (synced from its category). */
@@ -106,15 +116,15 @@ function permsIn(guild, member, channel) {
 const client = {
   configured: () => !!token(),
 
-  /** Who the bot is, and the link that adds it to a server. */
-  async info() {
+  /** Who the bot is, and the link that adds it to a server. `fresh` reads it from Discord again. */
+  async info({ fresh = false } = {}) {
     if (!token()) return { configured: false, ...(missing ? { error: missing, code: "no_own_bot" } : {}) };
     try {
-      const u = await self();
+      const u = await self(fresh);
       const appId = (clientIdVar && (process.env[clientIdVar] || "").trim()) || u.id; // a bot's user id is its application id
       return {
         configured: true,
-        bot: { id: u.id, name: u.global_name || u.username, avatar: u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128` : null },
+        bot: { id: u.id, name: u.global_name || u.username, avatar: u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128` : null, avatarDefault: defaultAvatar(u) },
         inviteUrl: `https://discord.com/oauth2/authorize?client_id=${appId}&permissions=${invitePermissions}&scope=bot%20applications.commands`,
       };
     } catch (e) {
@@ -375,6 +385,12 @@ const client = {
   call,
   /** Forget the cached identity (after the token changes). */
   reset() { me = null; },
+  /** Take the bot's own user from the gateway (READY, USER_UPDATE), so a rename shows without a restart. */
+  remember(u) {
+    if (!u?.id || (me && me.id !== u.id)) return;
+    me = { ...me, ...u };
+    meAt = Date.now();
+  },
 };
 return client;
 }
