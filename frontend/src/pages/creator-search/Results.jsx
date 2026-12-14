@@ -5,6 +5,7 @@ import { useEuka } from "../../components/EukaConnect.jsx";
 import { DiscordMark, KreoMark, TikTokMark } from "./marks.jsx";
 import { STATUS, FOUND } from "./constants.js";
 import { compact, usd, country } from "./format.js";
+import { BRAND } from "../../lib/brand.js";
 
 /** One line above the results: what this source searched and anything to fix. */
 function SourceInfo({ src, data, go }) {
@@ -21,7 +22,7 @@ function SourceInfo({ src, data, go }) {
       ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + data.note : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
       : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop.{euka.on ? <> DMs will go out through Euka ({euka.conn.brandName}).</> : " Connect Euka to send them TikTok Shop DMs."}</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect</button></p>;
   }
-  return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join KREO.</span></p> : null;
+  return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join {BRAND}.</span></p> : null;
 }
 
 function Card({ c, lists, onSave, onMessage, picked, onPick }) {
@@ -48,7 +49,7 @@ function Card({ c, lists, onSave, onMessage, picked, onPick }) {
         {c.source === "tiktok" && cats[0] && <span className="pill line">{cats[0]}</span>}
         {c.source === "discord" && (c.roles || []).slice(0, 2).map((r) => <span key={r} className="pill line">{r}</span>)}
         {c.sample && <span className="pill line">Sample</span>}
-        {c.source !== "kreo" && c.onKreo && <span className="pill good">On KREO</span>}
+        {c.source !== "kreo" && c.onKreo && <span className="pill good">On {BRAND}</span>}
         {c.source !== "discord" && c.inServer && <span className="pill good">In your server</span>}
         {c.email && <span className="pill line">Has email</span>}
         {o && <span className={"pill " + (STATUS[o.status]?.[0] || "")}>{STATUS[o.status]?.[1] || o.status}</span>}

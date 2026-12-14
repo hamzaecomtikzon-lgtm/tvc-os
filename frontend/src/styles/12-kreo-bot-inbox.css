@@ -55,7 +55,7 @@
 .ki-list li button.on { background: var(--color-primary-tint); }
 .ki-list li button > .ico { width: 16px; height: 16px; color: var(--color-text-subtle); flex: none; }
 .ki-avwrap { position: relative; flex: none; }
-.ki-av { border-radius: 50%; background: #5b4cf5; color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; font-size: 15px; }
+.ki-av { border-radius: 50%; background: var(--color-primary); color: var(--color-primary-foreground); display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; font-size: 15px; }
 .ki-av img { width: 100%; height: 100%; object-fit: cover; }
 .ki-av .ico { width: 18px; height: 18px; }
 .ki-dot { position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-danger); border: 2px solid var(--color-surface); }
@@ -83,7 +83,7 @@
 .ki-msg.them { align-self: flex-start; }
 .ki-bub { padding: 9px 13px; border-radius: 16px; font-size: var(--text-small); line-height: 1.5; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .ki-msg.them .ki-bub { background: var(--color-surface); border: 1px solid var(--color-border); border-bottom-left-radius: 4px; color: var(--color-text); }
-.ki-msg.me .ki-bub { background: #5b4cf5; color: #fff; border-bottom-right-radius: 4px; }
+.ki-msg.me .ki-bub { background: var(--color-primary); color: var(--color-primary-foreground); border-bottom-right-radius: 4px; }
 .ki-msg.failed .ki-bub { background: var(--color-danger-tint); color: var(--color-danger); border: 1px dashed var(--color-danger); }
 .ki-text { white-space: pre-wrap; }
 .ki-title { font-weight: 700; }

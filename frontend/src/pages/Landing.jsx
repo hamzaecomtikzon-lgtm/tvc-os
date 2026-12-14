@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { APP_HOME, BRAND, HOME_SECTIONS } from "../lib/brand.js";
 import { BotMessage, Icon, Logo } from "../components/site.jsx";
+import { ThemeToggle } from "../components/ThemeSwitch.jsx";
 
 const FEATURES = [
   ["trophy", "Weekly leaderboard", "Top 5 creators by GMV for the week, on a podium card your creators will want to screenshot.", "Mondays · @here"],
@@ -49,6 +50,7 @@ export default function Landing({ hash, user }) {
             <a href="#integrations">Integrations</a>
           </nav>
           <div className="k-right">
+            <ThemeToggle />
             {user ? (
               <a className="k-btn primary" href={start}>Open dashboard</a>
             ) : (
@@ -72,7 +74,7 @@ export default function Landing({ hash, user }) {
         <p className="k-fine">Set up in about five minutes. No card needed.</p>
 
         <div className="k-window" aria-label={BRAND + " product preview"}>
-          <div className="k-bar"><i /><i /><i /><span>app.kreo.so / approvals</span></div>
+          <div className="k-bar"><i /><i /><i /><span>{BRAND} / approvals</span></div>
           <div className="k-inner">
             <div className="k-dc">
               <div className="k-chan"><Icon name="hash" size={16} />leaderboard</div>

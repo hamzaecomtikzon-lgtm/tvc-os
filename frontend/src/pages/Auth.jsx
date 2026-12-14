@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { auth, validate } from "../services/auth.js";
 import { BRAND } from "../lib/brand.js";
 import { BotMessage, GoogleMark, Icon, Logo } from "../components/site.jsx";
+import { ThemeToggle } from "../components/ThemeSwitch.jsx";
 
 const COPY = {
   signup: {
@@ -104,7 +105,7 @@ export default function Auth({ mode }) {
   return (
     <div className="site k-auth">
       <div className="k-formside">
-        <Logo />
+        <div className="k-authtop"><Logo /><ThemeToggle /></div>
         <div className="k-formbox">
           <h1>{copy.title}</h1>
           <p className="k-sub">{copy.sub}</p>

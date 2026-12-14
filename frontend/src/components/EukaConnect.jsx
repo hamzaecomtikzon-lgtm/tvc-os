@@ -4,6 +4,7 @@ import { api } from "../services/api.js";
 import { db, useDb } from "../services/db.js";
 import { ago } from "../lib/format.js";
 import { Dialog, Ico } from "./ui.jsx";
+import { BRAND } from "../lib/brand.js";
 
 /** The workspace's Euka connection as the browser sees it (no tokens), or null. */
 export const useEuka = () => {
@@ -37,17 +38,17 @@ export function EukaCard() {
   };
   const disconnect = async () => {
     setBusy(true);
-    try { await api("DELETE", "/euka"); setConfirmOff(false); toast("Euka disconnected. KREO’s sign-in was deleted."); } catch (e) { toast(e.message); }
+    try { await api("DELETE", "/euka"); setConfirmOff(false); toast(`Euka disconnected. ${BRAND}’s sign-in was deleted.`); } catch (e) { toast(e.message); }
     setBusy(false);
   };
 
   return (
     <section className="card2 euka">
-      <div className="h"><h3><span className="euka-mk">E</span>Euka · TikTok Shop DMs</h3><p>KREO sends creators TikTok Shop DMs through your Euka inbox, from the TikTok Shop you connected in Euka. Replies come back to Creator search → Outreach.</p></div>
+      <div className="h"><h3><span className="euka-mk">E</span>Euka · TikTok Shop DMs</h3><p>{BRAND} sends creators TikTok Shop DMs through your Euka inbox, from the TikTok Shop you connected in Euka. Replies come back to Creator search → Outreach.</p></div>
       {!conn ? (
-        <div className="hint"><Ico name="send" /><div>Not connected. Connect Euka to message TikTok creators straight from Creator search. You sign in on Euka’s own page; KREO never sees your Euka password. Needs a Euka plan with MCP access (Growth, Business or Autopilot).</div></div>
+        <div className="hint"><Ico name="send" /><div>Not connected. Connect Euka to message TikTok creators straight from Creator search. You sign in on Euka’s own page; {BRAND} never sees your Euka password. Needs a Euka plan with MCP access (Growth, Business or Autopilot).</div></div>
       ) : conn.expired ? (
-        <div className="hint warn"><Ico name="plug" /><div>Euka stopped accepting KREO’s sign-in. Connect again to keep sending TikTok DMs.</div></div>
+        <div className="hint warn"><Ico name="plug" /><div>Euka stopped accepting {BRAND}’s sign-in. Connect again to keep sending TikTok DMs.</div></div>
       ) : conn.error ? (
         <div className="hint warn"><Ico name="plug" /><div>{conn.error}</div></div>
       ) : (
@@ -72,7 +73,7 @@ export function EukaCard() {
           <button className="btn ghost" type="button" onClick={() => setConfirmOff(false)}>Cancel</button>
           <button className="btn primary" type="button" disabled={busy} onClick={disconnect}>Disconnect</button>
         </>}>
-          <p>KREO deletes its Euka sign-in and stops sending TikTok DMs. Messages already sent stay in your Euka inbox.</p>
+          <p>{BRAND} deletes its Euka sign-in and stops sending TikTok DMs. Messages already sent stay in your Euka inbox.</p>
         </Dialog>
       )}
     </section>

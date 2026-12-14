@@ -6,6 +6,7 @@ import { levelInfo } from "../lib/levels.jsx";
 import { DateRange, Ico, PageHead, Tabs } from "../components/ui.jsx";
 import { Community } from "./analytics/Community.jsx";
 import { OVERALL, Overall } from "./analytics/Overall.jsx";
+import { BRAND } from "../lib/brand.js";
 
 export default function Analytics() {
   const { view, setView, crmName, range, money, shop, toast } = useApp();
@@ -14,7 +15,7 @@ export default function Analytics() {
   const overall = useCruva("getShopStats", { shop_id: shop?.id, date_from: range.from, date_to: range.to, stats: OVERALL, include_charts: true }, !!shop && tab === "overall");
 
   const exportCsv = () => {
-    const name = `kreo-${tab}-${range.from}-to-${range.to}.csv`;
+    const name = `${BRAND}-${tab}-${range.from}-to-${range.to}.csv`;
     if (tab === "community") {
       downloadCsv(name, [["TikTok", "Name", "Email", "Phone", "WhatsApp", "Discord", "Level", "Followers", "GMV", "Orders", "Units sold", "Commission", "Videos", "LIVEs", "Views", "Likes", "Comments", "Messages", "Joined"],
         ...creators.rows.map((c) => [c.handle, c.name, c.email, c.phone, c.wa, c.member?.user || "", c.level == null ? "" : `L${c.level} ${levelInfo(c.level)?.badge || ""}`.trim(), c.followers ?? "", c.gmv, c.sales, c.units, c.commission, c.videos, c.lives, c.views, c.likes, c.comments, c.msgs, c.joined])]);

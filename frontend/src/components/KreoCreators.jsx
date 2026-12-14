@@ -9,6 +9,7 @@ import { Empty, Ico, Pop, Skel } from "./ui.jsx";
 
 const PER_PAGE = 25;
 import { LEVELS, LevelPill } from "../lib/levels.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const usd = (n) => (n == null ? "–" : "$" + (n >= 10_000 ? Math.round(n).toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 })));
 const short = (n) => (n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
@@ -60,7 +61,7 @@ export function InviteCreators({ guilds, onSent, membersIntent }) {
   if (!guilds.length) return null;
   return (
     <section className="card2">
-      <div className="h"><h3>Invite creators to KREO</h3><p>KREO DMs each person a <b>Join KREO</b> button. It opens a short page in this app where they link their TikTok, pick a niche and agree that brands can find them. They don’t need an account. People can also message KREO “join” to get the button.</p></div>
+      <div className="h"><h3>Invite creators to {BRAND}</h3><p>{BRAND} DMs each person a <b>Join KREO</b> button. It opens a short page in this app where they link their TikTok, pick a niche and agree that brands can find them. They don’t need an account. People can also message {BRAND} “join” to get the button.</p></div>
       <AutoInvite membersIntent={membersIntent} />
       <div className="frow">
         <label className="field">Server
@@ -69,7 +70,7 @@ export function InviteCreators({ guilds, onSent, membersIntent }) {
         {list === null ? (
           <label className="field">Discord user ids
             <input className="input" inputMode="numeric" placeholder="One or more ids, separated by spaces or commas" value={typed} onChange={(e) => setTyped(e.target.value)} />
-            <small>KREO can’t list members until Server Members Intent is on. In Discord: Developer Mode → right-click a member → Copy User ID.</small>
+            <small>{BRAND} can’t list members until Server Members Intent is on. In Discord: Developer Mode → right-click a member → Copy User ID.</small>
           </label>
         ) : (
           <label className="field">Members
@@ -114,7 +115,7 @@ export function AutoInvite({ membersIntent }) {
     <div className="kcr-auto">
       <label className="cr-check"><input type="checkbox" checked={s.autoInvite} onChange={(e) => set(e.target.checked)} /><b>Invite new members automatically</b></label>
       <small className="muted">
-        When someone joins a server KREO is in, KREO DMs them the Join KREO button. Only people who join from now on, never everyone already there, and never anyone who was already invited.
+        When someone joins a server {BRAND} is in, {BRAND} DMs them the Join KREO button. Only people who join from now on, never everyone already there, and never anyone who was already invited.
         {!membersIntent && <> <b>Needs Server Members Intent</b> switched on for the KREO app in the Discord Developer Portal (Bot tab), then press Restart above.</>}
       </small>
     </div>
@@ -146,7 +147,7 @@ export function CreatorDatabase({ reloadKey }) {
   };
   const samples = (add) => run("samples", () => api(add ? "POST" : "DELETE", "/kreo/creators/samples"));
   const refresh = (c) => run("r" + c.id, () => api("POST", `/kreo/creators/${c.id}/refresh`));
-  const remove = (c) => confirm(`Delete ${c.discordName || c.id} from the KREO database?`) && run("d" + c.id, () => api("DELETE", `/kreo/creators/${c.id}`));
+  const remove = (c) => confirm(`Delete ${c.discordName || c.id} from the ${BRAND} database?`) && run("d" + c.id, () => api("DELETE", `/kreo/creators/${c.id}`));
 
   if (!data) return <section className="card2"><Skel n={3} /></section>;
   const pages = Math.max(1, Math.ceil(data.creators.length / PER_PAGE));
@@ -154,7 +155,7 @@ export function CreatorDatabase({ reloadKey }) {
   const k = data.counts;
   return (
     <section className="card2">
-      <div className="h"><h3>Creator database</h3><p>Creators who joined through KREO. Their numbers come from the CRM of the brand whose server they joined from (last 30 days), and their level is TikTok's own (L0 Bronze to L7 Diamond, by 30-day GMV; hover a level for its range).</p></div>
+      <div className="h"><h3>Creator database</h3><p>Creators who joined through {BRAND}. Their numbers come from the CRM of the brand whose server they joined from (last 30 days), and their level is TikTok's own (L0 Bronze to L7 Diamond, by 30-day GMV; hover a level for its range).</p></div>
       <div className="kb-facts kcr-facts">
         <div><span>Joined</span><b>{k.joined}</b></div>
         <div><span>Invited, not joined yet</span><b>{k.invited}</b></div>

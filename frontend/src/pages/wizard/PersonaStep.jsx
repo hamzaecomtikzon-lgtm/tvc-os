@@ -9,6 +9,7 @@ import { BotAvatar, Ico, PageHead, Sw } from "../../components/ui.jsx";
 import { WizardSteps } from "./WizardSteps.jsx";
 import { DEFAULT_PERSONA, PERSONAS, RULE_EXAMPLES, RULE_PREVIEW, SAMPLE_QUESTION, SOP } from "./personaConfig.js";
 import { checkRule, invalidRule, resolveDraft, useSop } from "./sopRules.js";
+import { BRAND } from "../../lib/brand.js";
 
 const norm = (t) => t.trim().replace(/\s+/g, " ").toLowerCase();
 let ruleSeq = 0;
@@ -128,7 +129,7 @@ export default function PersonaStep({ type, channelName }) {
                   const fixed = g.items.every((id) => sop.items.find((i) => i.id === id)?.kind === "mandatory");
                   return <li key={g.id} className={by.length ? "over" : ""}><span><b>{g.title}.</b> {g.text}</span>{fixed && <span className="wz-req"><Ico name="lock" />Always applies</span>}{by.length > 0 && <span className="wz-over" title={by.map((x) => x.text).join("\n")}>{by.every((x) => x.source === "flagging") ? "Adjusted on the Flagging step" : "Adjusted by your rules"}</span>}</li>;
                 })}</ol>
-                <p className="muted"><Ico name="lock" />Managed by KREO. It can’t be edited or removed. A custom rule can take priority over a customizable instruction for your workspace only; required safety, privacy and permission instructions always apply.</p>
+                <p className="muted"><Ico name="lock" />Managed by {BRAND}. It can’t be edited or removed. A custom rule can take priority over a customizable instruction for your workspace only; required safety, privacy and permission instructions always apply.</p>
               </div>
             )}
           </section>
@@ -200,7 +201,7 @@ export default function PersonaStep({ type, channelName }) {
             <div className="wz-dc">
               <div className="wz-dc-ch"><Ico name="hash" />{channelName || "general-chat"}<span className="wz-dc-tag">Preview only</span></div>
               <Msg avatar={SAMPLE_QUESTION.initial} name={SAMPLE_QUESTION.author} time="Today at 2:14 PM"><p>{SAMPLE_QUESTION.text}</p></Msg>
-              <Msg avatar={<BotAvatar />} name={botName || "KREO AI"} app time="Today at 2:15 PM">
+              <Msg avatar={<BotAvatar />} name={botName || `${BRAND} AI`} app time="Today at 2:15 PM">
                 <div className="wz-dc-reply"><span className="wz-dc-replying">Replying to @{SAMPLE_QUESTION.author.split(" ")[0]}</span><p>{persona.sample}</p></div>
               </Msg>
             </div>

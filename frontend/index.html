@@ -4,8 +4,23 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#ffffff" />
-    <title>TVC Creator OS</title>
+    <meta name="theme-color" content="#f7f8fc" />
+    <!-- Theme before first paint (no flash). Mirrors src/lib/theme.js: same storage key and rules. -->
+    <script>
+      (function () {
+        var pref = "system";
+        try { pref = localStorage.getItem("kreo.theme") || "system"; } catch (e) {}
+        var dark = pref === "dark" || (pref !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0e0f13" : "#f7f8fc");
+      })();
+    </script>
+    <style>html { background: #f7f8fc; } html[data-theme="dark"] { background: #0e0f13; color-scheme: dark; }</style>
+    <meta name="description" content="circl connects your Discord community to your creator CRM: drafts posts, celebrates wins and helps your team manage creators." />
+    <meta name="application-name" content="circl" />
+    <meta property="og:site_name" content="circl" />
+    <meta property="og:title" content="circl" />
+    <title>circl</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

@@ -3,6 +3,7 @@ import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { CRMS } from "../lib/setup.js";
 import { useEuka } from "./EukaConnect.jsx";
+import { BRAND } from "../lib/brand.js";
 
 /** What each CRM's key looks like, for the placeholder. Euka has no key: you sign in on Euka's page. */
 const PLACEHOLDER = { cruva: "cruva_live_••••••••••••••••", reacher: "rk_live_••••••••••••••••" };
@@ -90,8 +91,8 @@ export default function CrmConnect({ ui = "settings", initial, onConnected, onBu
       </div>
       {error && <p className={s.err} role="alert">{error}</p>}
       <p className={s.note}>
-        {isEuka ? "Reads your Euka dashboard: sales, creators, videos, products and samples. Needs a Euka plan with MCP access (Growth, Business or Autopilot). KREO never sees your Euka password."
-          : <>{c.how} Reads {c.reads.toLowerCase()}. KREO only reads data; the key is checked with {c.name}, stored encrypted and never shown again.</>}
+        {isEuka ? `Reads your Euka dashboard: sales, creators, videos, products and samples. Needs a Euka plan with MCP access (Growth, Business or Autopilot). ${BRAND} never sees your Euka password.`
+          : <>{c.how} Reads {c.reads.toLowerCase()}. {BRAND} only reads data; the key is checked with {c.name}, stored encrypted and never shown again.</>}
       </p>
     </div>
   );

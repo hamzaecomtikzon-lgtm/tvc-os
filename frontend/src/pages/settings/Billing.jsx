@@ -9,6 +9,7 @@ import { END_REASON, Pill, cycleText, day, limitText, money, per, subStatus, use
 import { ModeSwitch, demoView, useDemoMode, usePlanActions } from "../../components/billing/actions.jsx";
 import { COUNTRIES } from "../../components/billing/Checkout.jsx";
 import { PaymentHistory } from "../../components/billing/History.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 const ENTITLED = ["trialing", "active", "past_due"];
 
@@ -82,7 +83,7 @@ export function Billing() {
               {live?.scheduledPlan && <div><dt>Scheduled change</dt><dd>{live.scheduledPlanName} · {cycleText(live.scheduledCycle || live.cycle)} from {day(live.periodEnd)} {d && <button className="linkish" type="button" disabled={!el.cancelScheduledChange.allowed || Boolean(runner.busy)} onClick={() => runner.run("cancelScheduledChange", {}, { success: "Scheduled change cancelled." })}>Cancel change</button>}</dd></div>}
               {!live?.scheduledPlan && live?.scheduledCycle && live.scheduledCycle !== live.cycle && <div><dt>Scheduled change</dt><dd>{cycleText(live.scheduledCycle)} billing from {day(live.periodEnd)}</dd></div>}
               {live && d && <div><dt>Payment method</dt><dd>{method ? `${method.brand} •••• ${method.last4}` : "None saved"}</dd></div>}
-              {v.effective.source === "override" && <div><dt>Set by</dt><dd>KREO team{v.effective.overrideUntil ? ` until ${day(v.effective.overrideUntil)}` : ""}</dd></div>}
+              {v.effective.source === "override" && <div><dt>Set by</dt><dd>{BRAND} team{v.effective.overrideUntil ? ` until ${day(v.effective.overrideUntil)}` : ""}</dd></div>}
               {!live && sub && <div><dt>Last subscription</dt><dd>{sub.planName || sub.plan} · {END_REASON[sub.endReason] || sub.status} · {day(sub.endedAt || sub.updatedAt)}</dd></div>}
               {!v.provider && !v.isDemo && <div><dt>Payments</dt><dd>Not switched on yet: nothing is charged</dd></div>}
             </dl>

@@ -3,6 +3,8 @@
  * without touching the page. The SOP text is a temporary overview: the final SOP is decided separately, and the
  * live chat manager does not read anything from this file yet.
  */
+import { BRAND } from "../../lib/brand.js";
+
 
 /** The same creator question for every persona, so their styles can be compared fairly. */
 export const SAMPLE_QUESTION = { author: "Maya Lopez", initial: "M", text: "I've been posting videos for three weeks, getting good views but no sales. What am I doing wrong?" };
@@ -37,9 +39,9 @@ export const DEFAULT_PERSONA = "friendly";
 
 /** KREO's predefined Standard Operating Procedure: read-only, followed by every persona. */
 export const SOP = {
-  title: "KREO community manager SOP",
+  title: `${BRAND} community manager SOP`,
   version: "2026.12-2",
-  summary: "KREO provides a ready-made Standard Operating Procedure, so you don’t need to write your own. Every persona follows it; the persona only changes communication style and tone.",
+  summary: `${BRAND} provides a ready-made Standard Operating Procedure, so you don’t need to write your own. Every persona follows it; the persona only changes communication style and tone.`,
   // Shown only if the backend SOP (backend/src/intelligence/docs/kreo-rules.md, GET /api/chat/sop) can't be loaded.
   // Customers see the five summaries; the instructions are only used to name what a custom rule replaces.
   summaries: [

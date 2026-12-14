@@ -4,6 +4,7 @@ import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { fmtTime } from "../lib/format.js";
 import { Empty, Ico, PageHead, Skel, Tabs } from "../components/ui.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const TABS = [["instruction", "Instructions"], ["knowledge", "Knowledge"], ["tone", "Tone"], ["example", "Examples"], ["suggested", "Suggestions"], ["history", "History"], ["test", "Test the AI"]];
 const KIND = { instruction: "Instruction", knowledge: "Knowledge", example: "Example", tone: "Tone" };
@@ -68,7 +69,7 @@ export default function Training() {
       )}
       {tab === "tone" && (
         <>
-          <div className="tile"><p className="muted">How your community manager should sound, on top of the persona you picked. Tone preferences apply to every reply and moderator draft. Where one contradicts KREO’s default style, it replaces it, or makes an exception to it; KREO’s safety, privacy and flagging rules never change.</p></div>
+          <div className="tile"><p className="muted">How your community manager should sound, on top of the persona you picked. Tone preferences apply to every reply and moderator draft. Where one contradicts {BRAND}’s default style, it replaces it, or makes an exception to it; {BRAND}’s safety, privacy and flagging rules never change.</p></div>
           <Composer type="tone" can={data.canSuggest} manage={data.canManage} act={act} />
           <List items={of("tone")} manage={data.canManage} act={act} empty="No tone preferences yet. Example: “Acknowledge a creator’s frustration before giving advice.”" />
         </>
@@ -183,9 +184,9 @@ function Entry({ e, parts = 0, manage, suggest, act }) {
       )}
       {e.data.reason && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Why: {e.data.reason}</p>}
       {e.data.origin?.message && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>{e.data.origin.preview ? "From a Preview Test, " : "From "}{e.data.origin.by || "a moderator"}’s message: “{e.data.origin.message}”</p>}
-      {(e.data.overrides || []).map((o) => <p key={o.id} style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>{o.mode === "exception" ? "Exception to KREO’s default:" : "Replaces KREO’s default:"}</b> {o.text}{e.status === "active" ? "" : " (once approved)"}</p>)}
+      {(e.data.overrides || []).map((o) => <p key={o.id} style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>{o.mode === "exception" ? `Exception to ${BRAND}’s default:` : `Replaces ${BRAND}’s default:`}</b> {o.text}{e.status === "active" ? "" : " (once approved)"}</p>)}
       {e.data.supersedes?.length > 0 && <p className="muted" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Takes priority over {e.data.supersedes.map((n) => "#" + n).join(", ")} where they differ.</p>}
-      {e.status === "suggested" && (e.data.blocked || []).map((b) => <p key={b.id} className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Can’t be approved: it would change “{b.text}”, which {b.locked ? "only a brand rule in the General Chat settings can change" : "KREO always keeps"}.</p>)}
+      {e.status === "suggested" && (e.data.blocked || []).map((b) => <p key={b.id} className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Can’t be approved: it would change “{b.text}”, which {b.locked ? "only a brand rule in the General Chat settings can change" : `${BRAND} always keeps`}.</p>)}
       {e.data.validation?.error && <p className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Not checked yet: {e.data.validation.error}</p>}
       {(e.data.batchConflicts || []).length > 0 && e.status === "suggested" && <p className="err" style={{ fontSize: "var(--text-small)", marginTop: 6 }}>Contradicts another part of the same message. Edit or reject one of them.</p>}
       {e.data.pendingEdit && (

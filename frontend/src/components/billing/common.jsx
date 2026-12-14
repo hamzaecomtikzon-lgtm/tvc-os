@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../services/api.js";
 import { Ico } from "../ui.jsx";
+import { brandCopy } from "../../lib/brand.js";
 
 /** Billing state for the signed-in brand. `{ data, error, loading, reload }` */
 export function useBilling() {
@@ -91,7 +92,7 @@ export function PlanCards({ data, cycle, onPick, busy }) {
               <b>{p.name}</b>
               {isCur ? <span className="pill good">Current</span> : scheduled ? <span className="pill line">Scheduled</span> : p.recommended ? <span className="pill rose">Recommended</span> : null}
             </div>
-            <p className="bl-tag">{p.tagline}</p>
+            <p className="bl-tag">{brandCopy(p.tagline)}</p>
             <div className="bl-price">
               {p.contact ? <span>Custom</span> : <>{moneyShort(price)}<small>{price ? (cycle === "yearly" ? " /year" : " /month") : ""}</small></>}
             </div>

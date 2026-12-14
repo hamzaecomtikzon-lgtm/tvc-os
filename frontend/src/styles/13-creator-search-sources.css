@@ -8,22 +8,22 @@
 .cs-src button:hover { color: var(--color-heading); }
 .cs-src button.on { background: var(--color-surface); color: var(--color-heading); box-shadow: 0 1px 3px rgba(16, 24, 40, .12); }
 .cs-src .cs-s-discord.on svg { color: #5865f2; }
-.cs-src .cs-s-kreo.on svg { color: #5b4cf5; }
-.cs-src .cs-s-tiktok.on svg { color: #111; }
+.cs-src .cs-s-kreo.on svg { color: var(--color-brand); }
+.cs-src .cs-s-tiktok.on svg { color: var(--color-heading); }
 .cs-askrow .btn svg { width: 15px; height: 15px; color: inherit; }
 .cs-info { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: var(--text-small); color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: var(--radius-xl); padding: 10px 12px; margin: 0 0 12px; }
 .cs-info > svg { width: 18px; height: 18px; flex: none; color: var(--color-heading); }
 .cs-info > span { flex: 1 1 260px; }
 .cs-info b { color: var(--color-heading); font-weight: 500; }
-.cs-info.warn { background: #fff7e6; color: #7a4b00; }
-.cs-info.warn b { color: #5c3800; }
+.cs-info.warn { background: var(--color-warning-tint); color: var(--color-warning-text); }
+.cs-info.warn b { color: var(--color-warning-text); }
 .cs-av { position: relative; overflow: visible; }
 .cs-av img { border-radius: 50%; }
 .cs-from { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; background: var(--color-surface); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--color-surface); }
 .cs-from svg { width: 12px; height: 12px; }
 .cs-from.cs-s-discord { color: #5865f2; }
-.cs-from.cs-s-kreo { color: #5b4cf5; }
-.cs-from.cs-s-tiktok { color: #111; }
+.cs-from.cs-s-kreo { color: var(--color-brand); }
+.cs-from.cs-s-tiktok { color: var(--color-heading); }
 .cs-sub { display: block; font-size: var(--text-small); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs-vids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cs-vids a { position: relative; display: block; aspect-ratio: 3 / 4; border-radius: 8px; overflow: hidden; background: var(--color-surface-subtle); }
@@ -40,12 +40,6 @@
   .cs-examples .chip { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; line-height: 1.3; }
   .cs-src button { flex: 1 1 0; min-width: 0; justify-content: center; gap: 5px; padding: 0 4px; font-size: var(--text-small); }
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .cs-src .cs-s-tiktok.on svg, :root:not([data-theme="light"]) .cs-from.cs-s-tiktok { color: #fff; }
-  :root:not([data-theme="light"]) .cs-info.warn { background: #3a2a0a; color: #f5d9a6; }
-}
-:root[data-theme="dark"] .cs-src .cs-s-tiktok.on svg, :root[data-theme="dark"] .cs-from.cs-s-tiktok { color: #fff; }
-:root[data-theme="dark"] .cs-info.warn { background: #3a2a0a; color: #f5d9a6; }
 .cs-ask > * { min-width: 0; }
 .cs-ask { grid-template-columns: minmax(0, 1fr); }
 

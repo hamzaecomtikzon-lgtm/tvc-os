@@ -47,9 +47,9 @@
 .al-shop small { font-size: 10px; margin-right: 6px; color: var(--color-text-muted); text-transform: lowercase; }
 .al-plat { display: inline-block; padding: 3px 10px; border-radius: var(--radius-full); font-size: var(--text-micro); font-weight: 600; }
 .al-plat.web { background: var(--color-primary-tint); color: var(--color-primary); }
-.al-plat.discord { background: rgba(88, 101, 242, 0.12); color: #4752c4; }
+.al-plat.discord { background: var(--color-primary-tint); color: var(--color-primary-text); }
 .al-plat.schedule { background: var(--color-success-tint); color: var(--color-success); }
-.al-plat.bot { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+.al-plat.bot { background: var(--color-warning-tint); color: var(--color-warning-text); }
 .al-plat.system { background: var(--color-accent-tint); color: var(--color-text-muted); }
 .al-action { color: var(--color-heading); }
 .al-action.loud { color: var(--color-danger-text); font-weight: 500; }

@@ -1,9 +1,10 @@
 /* Inbox channels, labels and small helpers shared by the inbox pieces, the unread count and the channel badge. */
 import { db } from "../../services/db.js";
+import { BRAND } from "../../lib/brand.js";
 
 export const CHANNELS = {
   discord: { name: "Discord", short: "D" },
-  kreo: { name: "KREO", short: "K" },
+  kreo: { name: BRAND, short: "c" },
   tiktok: { name: "TikTok Shop DM", short: "T" },
 };
 const ORDER = ["discord", "kreo", "tiktok"];

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../services/api.js";
 import { Icon, Logo } from "../components/site.jsx";
+import { ThemeToggle } from "../components/ThemeSwitch.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const POINTS = [
   "Brands find you by niche, level and sales",
@@ -68,7 +70,7 @@ export default function Join({ token }) {
   };
 
   const leave = async () => {
-    if (busy || !confirm("Leave KREO? Brands won’t be able to find you any more.")) return;
+    if (busy || !confirm(`Leave ${BRAND}? Brands won’t be able to find you any more.`)) return;
     setBusy(true);
     try {
       setInfo(await api("POST", "/join/" + encodeURIComponent(token), { leave: true }));
@@ -91,13 +93,13 @@ export default function Join({ token }) {
   } else if (!info) {
     body = <p className="k-sub" aria-busy="true">Loading…</p>;
   } else if (done === "left") {
-    body = <><h1>You’ve left KREO</h1><p className="k-sub">Brands can’t find you through KREO any more. Changed your mind? Fill in the form again with this same link.</p><button className="k-btn primary lg wide" type="button" onClick={() => setDone(null)}>Join again</button></>;
+    body = <><h1>You’ve left {BRAND}</h1><p className="k-sub">Brands can’t find you through {BRAND} any more. Changed your mind? Fill in the form again with this same link.</p><button className="k-btn primary lg wide" type="button" onClick={() => setDone(null)}>Join again</button></>;
   } else if (joined && !editing) {
     const p = info.profile;
     body = (
       <>
-        <h1>{done === "joined" ? "You’re in! 🎉" : done === "updated" ? "Saved" : "You’re on KREO"}</h1>
-        <p className="k-sub">{done === "joined" ? "Brands looking for creators like you can now find you and message you on Discord. KREO also sent you a confirmation in your DMs." : "This is what brands see when they search for creators."}</p>
+        <h1>{done === "joined" ? "You’re in! 🎉" : done === "updated" ? "Saved" : `You’re on ${BRAND}`}</h1>
+        <p className="k-sub">{done === "joined" ? `Brands looking for creators like you can now find you and message you on Discord. ${BRAND} also sent you a confirmation in your DMs.` : "This is what brands see when they search for creators."}</p>
         <div className="j-card">
           <Person who={who} />
           <dl>
@@ -108,7 +110,7 @@ export default function Join({ token }) {
         </div>
         <div className="j-row">
           <button className="k-btn lg" type="button" onClick={() => setEditing(true)}>Edit details</button>
-          <button className="k-btn lg subtle" type="button" disabled={busy} onClick={leave}>Leave KREO</button>
+          <button className="k-btn lg subtle" type="button" disabled={busy} onClick={leave}>Leave {BRAND}</button>
         </div>
         <p className="k-switch">You can close this page now.</p>
       </>
@@ -116,7 +118,7 @@ export default function Join({ token }) {
   } else {
     body = (
       <>
-        <h1>{editing ? "Edit your details" : "Join KREO"}</h1>
+        <h1>{editing ? "Edit your details" : `Join ${BRAND}`}</h1>
         <p className="k-sub">{info.server ? <>You were invited from <b>{info.server}</b>. </> : null}Link your TikTok so brands can find you. Takes 30 seconds.</p>
         {who?.name && <div className="j-card"><Person who={who} note="Your Discord account" /></div>}
         <form className="k-form" onSubmit={submit} noValidate>
@@ -144,10 +146,10 @@ export default function Join({ token }) {
           </label>
           <label className={"j-consent" + (errors.consent ? " bad" : "")}>
             <input id="j-consent" type="checkbox" checked={values.consent} onChange={set("consent")} />
-            <span>Brands on KREO can see my TikTok username, niche, country and TikTok Shop sales numbers, and message me on Discord about working together.</span>
+            <span>Brands on {BRAND} can see my TikTok username, niche, country and TikTok Shop sales numbers, and message me on Discord about working together.</span>
           </label>
           {errors.consent && <span className="k-err" role="alert">{errors.consent}</span>}
-          <button className="k-btn primary lg wide" type="submit" disabled={busy} aria-busy={busy}>{busy ? "Saving…" : editing ? "Save" : "Join KREO"}</button>
+          <button className="k-btn primary lg wide" type="submit" disabled={busy} aria-busy={busy}>{busy ? "Saving…" : editing ? "Save" : `Join ${BRAND}`}</button>
           {editing && <button className="k-btn lg wide subtle" type="button" onClick={() => setEditing(false)}>Cancel</button>}
         </form>
       </>
@@ -157,7 +159,7 @@ export default function Join({ token }) {
   return (
     <div className="site k-auth">
       <div className="k-formside">
-        <Logo href="#home" />
+        <div className="k-authtop"><Logo href="#home" /><ThemeToggle /></div>
         <div className="k-formbox">{body}</div>
       </div>
       <aside className="k-art">

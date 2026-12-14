@@ -18,6 +18,7 @@ import { DEFAULT_PERSONA, PERSONAS } from "./personaConfig.js";
 import { ackText, draftAiConfig, flagsOf } from "./sopRules.js";
 import { EXAMPLE_QUESTIONS, FAKE_CREATORS, MODERATOR } from "./previewSim.js";
 import { PREVIEW_EMPTY, STATUS, applyEvents, channelParts, configKey, itemsFrom, linesFor, newSession } from "./previewApi.js";
+import { BRAND } from "../../lib/brand.js";
 
 const time = (at) => "Today at " + new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const days = (t) => (t >= 1440 ? ` · +${Math.round(t / 60)}h simulated` : "");
@@ -160,7 +161,7 @@ export default function PreviewStep({ type, channelName }) {
 
   const modName = channels.find((c) => c.id === wz.modChannel)?.name || "moderator-chat";
   const who = (m) => (m.kind === "mod" ? MODERATOR : m.kind === "creator" ? FAKE_CREATORS.find((c) => c.key === m.who) : null);
-  const label = (m) => (m.kind === "mod" ? MODERATOR.name : m.kind === "creator" ? nameOf(m.who) : botName || "KREO AI");
+  const label = (m) => (m.kind === "mod" ? MODERATOR.name : m.kind === "creator" ? nameOf(m.who) : botName || `${BRAND} AI`);
 
   return (
     <div className="wz">
@@ -238,7 +239,7 @@ export default function PreviewStep({ type, channelName }) {
                   </div>
                 );
               })}
-              {busy && <div className="wz-dc-typing"><span /><span /><span /><b>{botName || "KREO AI"}</b> is thinking…</div>}
+              {busy && <div className="wz-dc-typing"><span /><span /><span /><b>{botName || `${BRAND} AI`}</b> is thinking…</div>}
               {error && !busy && (
                 <div className="wz-pv-err" role="alert"><Ico name="x" /><span>The AI couldn’t answer: {error.message}</span><button className="btn sm" type="button" onClick={() => { decide(error.fresh, { status: "pending", reason: "Waiting for the AI" }); ask(state.msgs, error.fresh); }}>Try again</button></div>
               )}

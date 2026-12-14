@@ -4,6 +4,7 @@ import { useApp } from "../../context/app.js";
 import { api } from "../../services/api.js";
 import { initials } from "../../lib/format.js";
 import { Ico, Sw } from "../../components/ui.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 export function Team() {
   const { cfg, chName, toast, isAdmin } = useApp();
@@ -63,7 +64,7 @@ export function Notifications() {
   const rows = [["notifyDraft", "New drafts to approve", "Posts each new draft there, where a moderator can react ✅ or ❌"], ["notifyDm", "DMs that need a reply", "When a creator asks the bot something after onboarding"], ["digest", "Weekly summary", "Mondays at 9:00 AM: last week’s numbers"]];
   return (
     <section className="card2">
-      <div className="h"><h3>Notifications</h3><p>What Kreo posts in {mod} for your team. Email notifications aren’t available yet.</p></div>
+      <div className="h"><h3>Notifications</h3><p>What {BRAND} posts in {mod} for your team. Email notifications aren’t available yet.</p></div>
       {rows.map(([k, l, d]) => (
         <div key={k} className="trow"><div><b>{l}</b><span>{d}</span></div><Sw checked={k === "digest" ? !!cfg[k] : cfg[k] !== false} disabled={!isAdmin} label={l} onChange={(v) => saveCfg({ ...cfg, [k]: v }, { sync: false }).then((ok) => ok && toast("Saved"))} /></div>
       ))}

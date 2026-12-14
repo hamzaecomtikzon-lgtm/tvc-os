@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { Dialog, Ico } from "./ui.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const PORTAL = "https://discord.com/developers/applications";
 export const NO_BOT = "Connect your Discord bot in Settings → Bot & server to continue.";
@@ -97,7 +98,7 @@ export function BotSteps({ className = "ob-steps" }) {
       <li>Open the {portal} and press <b>New Application</b>. Name it after your brand.</li>
       <li>Open <b>Bot</b>. Turn on <b>Server Members Intent</b> and <b>Message Content Intent</b>, then press <b>Save Changes</b>.</li>
       <li>On the same page press <b>Reset Token</b>, confirm, and copy the token.</li>
-      <li>Paste it below and press <b>Connect bot</b>. KREO checks it with Discord and stores it encrypted; it’s never shown again.</li>
+      <li>Paste it below and press <b>Connect bot</b>. {BRAND} checks it with Discord and stores it encrypted; it’s never shown again.</li>
     </ol>
   );
 }
@@ -136,7 +137,7 @@ export function OwnBotCard() {
       <div className="h"><h3>Discord bot</h3><p>Your own bot: creators get every DM, post and reply from it, with its name and picture.</p></div>
       {!info.own ? (
         <>
-          <div className="hint warn"><Ico name="shield" /><div>{info.error || NO_BOT} Until then, Discord messages, welcomes and scheduled posts are paused. Everything else in KREO keeps working.</div></div>
+          <div className="hint warn"><Ico name="shield" /><div>{info.error || NO_BOT} Until then, Discord messages, welcomes and scheduled posts are paused. Everything else in {BRAND} keeps working.</div></div>
           {isAdmin ? (
             <>
               <BotSteps />
@@ -191,7 +192,7 @@ export function OwnBotCard() {
           <button className="btn ghost" type="button" onClick={() => setConfirmOff(false)}>Cancel</button>
           <button className="btn primary" type="button" disabled={ob.busy === "off"} onClick={async () => { if (await ob.disconnect()) setConfirmOff(false); }}>Disconnect</button>
         </>}>
-          <p>KREO deletes the bot’s token and closes its connection. DMs, welcomes and scheduled posts pause until you connect a bot again; no other bot sends for you. The bot stays in your Discord server and old DM threads stay in Discord.</p>
+          <p>{BRAND} deletes the bot’s token and closes its connection. DMs, welcomes and scheduled posts pause until you connect a bot again; no other bot sends for you. The bot stays in your Discord server and old DM threads stay in Discord.</p>
         </Dialog>
       )}
     </section>

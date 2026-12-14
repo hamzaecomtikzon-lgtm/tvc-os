@@ -5,6 +5,7 @@ import { useApp } from "../context/app.js";
 import { Empty, Ico, PageHead, Skel } from "../components/ui.jsx";
 import { Compare, CycleToggle, PlanCards, day, useBilling } from "../components/billing/common.jsx";
 import { ModeSwitch, demoView, useDemoMode, usePlanActions } from "../components/billing/actions.jsx";
+import { BRAND } from "../lib/brand.js";
 
 export default function Pricing() {
   const { view, setView, go } = useApp();
@@ -31,7 +32,7 @@ export default function Pricing() {
 
   return (
     <>
-      <PageHead title="Plans & pricing" desc="One plan per brand. Everyone on your team shares it; creators joining through KREO are always free.">
+      <PageHead title="Plans & pricing" desc={`One plan per brand. Everyone on your team shares it; creators joining through ${BRAND} are always free.`}>
         <button className="btn sm ghost" type="button" onClick={() => go("workspace", { set: "billing" })}><Ico name="card" />Billing & usage</button>
       </PageHead>
       <ModeSwitch data={data} demo={demo} setDemo={setDemo} />
@@ -45,7 +46,7 @@ export default function Pricing() {
       {shown.provisional && <p className="muted bl-small">Plans, prices and limits shown are provisional and may change before launch.</p>}
       <div className="bl-bar">
         <CycleToggle cycle={cycle} setCycle={setCycle} />
-        <span className="muted bl-small">You’re on <b>{shown.effective.name}</b>{shown.effective.source === "override" ? " (set by KREO)" : ""}{shown.isDemo ? " (DEMO)" : ""}.
+        <span className="muted bl-small">You’re on <b>{shown.effective.name}</b>{shown.effective.source === "override" ? ` (set by ${BRAND})` : ""}{shown.isDemo ? " (DEMO)" : ""}.
           {shown.subscription?.scheduledPlan && <> {shown.subscription.scheduledPlanName} starts on {day(shown.subscription.periodEnd)}.</>}</span>
       </div>
       <PlanCards data={shown} cycle={cycle} onPick={onPick} busy={busy} />

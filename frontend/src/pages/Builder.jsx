@@ -1,3 +1,4 @@
+import { BRAND } from "../lib/brand.js";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
@@ -125,7 +126,7 @@ export default function Builder() {
       </PageHead>
       <div className="cab">
         <section className="chatbox" aria-label="Chat with the builder">
-          <div className="ch-h"><span className="todo-i"><Ico name="spark" /></span><div><b>Kreo builder</b><div className="muted" style={{ fontSize: "var(--text-micro)" }}>{cfgAi === false ? "Understands days, times, channels, mentions and tone" : "Powered by Claude: describe it any way you like"}</div></div></div>
+          <div className="ch-h"><span className="todo-i"><Ico name="spark" /></span><div><b>{BRAND} builder</b><div className="muted" style={{ fontSize: "var(--text-micro)" }}>{cfgAi === false ? "Understands days, times, channels, mentions and tone" : "Powered by Claude: describe it any way you like"}</div></div></div>
           <div className="msgs" ref={box}>
             {chat.map(([who, t], i) => <div key={i} className={"bub " + (who === "ai" ? "ai" : "me")}>{t.split(/\*\*(.+?)\*\*/g).map((part, j) => (j % 2 ? <b key={j}>{part}</b> : part))}</div>)}
             {typing && <div className="bub ai"><span className="typing"><i /><i /><i /></span></div>}

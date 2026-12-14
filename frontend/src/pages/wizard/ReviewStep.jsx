@@ -15,6 +15,7 @@ import { DEFAULT_PERSONA, PERSONAS, SAMPLE_QUESTION } from "./personaConfig.js";
 import { FAKE_CREATORS } from "./previewSim.js";
 import { ackText, draftAiConfig, draftFromLive, flagsOf, resolveDraft, useSop } from "./sopRules.js";
 import { channelParts, configKey } from "./previewApi.js";
+import { BRAND } from "../../lib/brand.js";
 
 /** Browser-only draft copy, until drafts can be saved to the workspace. */
 // Kept per Discord server, so one workspace never resumes another's draft.
@@ -78,7 +79,7 @@ export default function ReviewStep({ type, channelName }) {
   const [confirm, setConfirm] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [error, setError] = useState("");
-  const bot = botName || "KREO AI";
+  const bot = botName || `${BRAND} AI`;
   const server = guild?.guildName || user?.brand || "Your server";
 
   const persona = PERSONAS.find((p) => p.key === wz.persona) || PERSONAS.find((p) => p.key === DEFAULT_PERSONA);

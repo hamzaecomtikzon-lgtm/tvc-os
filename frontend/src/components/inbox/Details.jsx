@@ -6,6 +6,7 @@ import { useCruva } from "../../hooks/useCruva.js";
 import { ago, initials, int } from "../../lib/format.js";
 import { Ico } from "../ui.jsx";
 import { SAMPLE, clean } from "./shared.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 /** The creator panel: brand performance from the CRM, their videos and samples, contact details and onboarding. */
 function Details({ p }) {
@@ -100,7 +101,7 @@ function Details({ p }) {
           {t.roleError && <div className="hint warn" style={{ marginTop: 8 }}><Ico name="shield" /><div>{t.roleError}</div></div>}
         </section>
       )}
-      {p.convs.kreo && <p className="muted ux-micro">Reached through KREO {ago(p.convs.kreo.raw.createdAt || p.convs.kreo.raw.at)}{p.convs.kreo.raw.joinedServerAt ? ", then joined your server" : ""}.</p>}
+      {p.convs.kreo && <p className="muted ux-micro">Reached through {BRAND} {ago(p.convs.kreo.raw.createdAt || p.convs.kreo.raw.at)}{p.convs.kreo.raw.joinedServerAt ? ", then joined your server" : ""}.</p>}
     </aside>
   );
 }

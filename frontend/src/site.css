@@ -1,23 +1,8 @@
 /* ===== Public site: home page and sign-in / sign-up screens =====
    Everything here lives under .site and uses k- class names, so it never
    collides with the app shell styles in index.css. Colours come from the
-   same design system tokens; the extra ones the site needs are set on .site. */
+   theme tokens in theme.css (light and dark); type and spacing extras are set on .site. */
 .site {
-  --color-border-strong: #ddd5e4;
-  --color-primary-foreground: #ffffff;
-  --color-accent-tint-hover: #ebe2f6;
-  --color-surface-inverse-foreground: #ffffff;
-  --color-surface-inverse-muted: #b9b0c4;
-  /* Discord previews keep Discord's dark look so they match what will post */
-  --color-discord-bg: #313338;
-  --color-discord-side: #2b2d31;
-  --color-discord-text: #dbdee1;
-  --color-discord-muted: #949ba4;
-  --color-discord-head: #f2f3f5;
-  --color-discord-mention: #c9cdfb;
-  --color-discord-mention-bg: rgba(88, 101, 242, 0.3);
-  --color-discord-tag: #5865f2;
-
   --text-display: 64px; --text-h2: 40px; --text-h3: 30px; --text-h4: 24px; --text-h5: 19px;
   --text-body-lg: 18px; --text-body: 15.5px; --text-body-sm: 15px; --text-caption: 14px; --text-small: 13px; --text-micro: 12px; --text-overline: 11px;
   --radius-lg: 8px; --radius-xl: 10px; --radius-2xl: 12px; --radius-3xl: 20px; --radius-full: 9999px;
@@ -58,11 +43,11 @@
 
 /* Logo */
 .site .k-logo { display: inline-flex; align-items: center; gap: 9px; color: var(--color-heading); text-decoration: none; }
-.k-logo svg { width: 30px; height: 30px; flex: none; }
-.k-logo b { font-family: var(--font-display); font-weight: 700; font-size: 23px; letter-spacing: -0.035em; line-height: 1; }
+.k-logo .brand-wm { height: 24px; width: auto; flex: none; display: block; }
+.k-logo .brand-mk { display: none; }
 
 /* ---------- Top navigation ---------- */
-.k-nav { position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--color-border); }
+.k-nav { position: sticky; top: 0; z-index: 20; background: var(--color-glass); backdrop-filter: blur(10px); border-bottom: 1px solid var(--color-border); }
 .k-nav .k-wrap { display: flex; align-items: center; gap: 28px; height: 68px; }
 .k-nav nav { display: flex; gap: 26px; font-size: var(--text-caption); }
 .site .k-nav nav a { color: var(--color-text-muted); font-weight: 500; }
@@ -210,12 +195,12 @@
   .site * { transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* KREO join page (#join/<token>): reuses the sign-in layout */
+/* Creator join page (#join/<token>): reuses the sign-in layout */
 .site .j-card { border: 1px solid var(--color-border); border-radius: var(--radius-xl); padding: 14px; margin: 20px 0 4px; display: grid; gap: 12px; }
 .site .j-person { display: flex; gap: 12px; align-items: center; }
 .site .j-person b { display: block; color: var(--color-heading); font-weight: 600; overflow-wrap: anywhere; }
 .site .j-person span:not(.j-av) { display: block; font-size: var(--text-micro); color: var(--color-text-muted); }
-.site .j-av { width: 40px; height: 40px; border-radius: 50%; background: #5b4cf5; color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; }
+.site .j-av { width: 40px; height: 40px; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-foreground); display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; }
 .site .j-av img { width: 100%; height: 100%; object-fit: cover; }
 .site .j-card dl { display: grid; gap: 8px; margin: 0; border-top: 1px solid var(--color-border); padding-top: 12px; }
 .site .j-card dl div { display: flex; justify-content: space-between; gap: 12px; font-size: var(--text-small); }

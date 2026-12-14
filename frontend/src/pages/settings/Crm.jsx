@@ -6,6 +6,7 @@ import { ago } from "../../lib/format.js";
 import { Dialog, Ico, Sw } from "../../components/ui.jsx";
 import { EukaCard } from "../../components/EukaConnect.jsx";
 import CrmConnect from "../../components/CrmConnect.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 export function Crm() {
   const { ws, crmName, crmLive, crmConn, disconnectCrm, shops, shop, setShop, saveWs, cfg, saveCfg, refresh, toast, isAdmin } = useApp();
@@ -72,11 +73,11 @@ export function Crm() {
           <button className="btn ghost" type="button" onClick={() => setConfirmOff(false)}>Cancel</button>
           <button className="btn primary" type="button" disabled={busy} onClick={disconnect}>Disconnect</button>
         </>}>
-          <p className="muted">{crmConn?.provider === "euka" ? "Kreo stops reading your data from Euka. TikTok DMs through Euka keep working." : "The saved key is deleted from Kreo."} Analytics, the leaderboard, creator wins and winning angles go back to sample data until you connect a CRM again. Nothing changes in {provName}.</p>
+          <p className="muted">{crmConn?.provider === "euka" ? `${BRAND} stops reading your data from Euka. TikTok DMs through Euka keep working.` : `The saved key is deleted from ${BRAND}.`} Analytics, the leaderboard, creator wins and winning angles go back to sample data until you connect a CRM again. Nothing changes in {provName}.</p>
         </Dialog>
       )}
       <section className="card2">
-        <div className="h"><h3>Contact details</h3><p>How Kreo fills in creator contact info.</p></div>
+        <div className="h"><h3>Contact details</h3><p>How {BRAND} fills in creator contact info.</p></div>
         <div className="trow"><div><b>Find phone numbers in DMs</b><span>Any number a creator shares with the bot is saved to their profile, marked “From DM”</span></div><Sw checked={cfg.waDetect !== false} disabled={!isAdmin} label="Find phone numbers" onChange={(v) => pref("waDetect", v)} /></div>
         <div className="trow"><div><b>Link Discord members to {crmName} creators</b><span>Always on: matched by the TikTok handle they give in onboarding</span></div><span className="pill good">On</span></div>
       </section>

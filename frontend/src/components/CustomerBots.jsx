@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { Dialog, Empty, Ico, Skel } from "./ui.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const STATE = { connected: ["good", "Connected"], connecting: ["line", "Connecting…"], invalid: ["rose", "Needs a new token"], none: ["line", "No bot"] };
@@ -47,7 +48,7 @@ export default function CustomerBots() {
   if (!list) return <Skel n={3} />;
   return (
     <section className="card2">
-      <div className="h"><h3>Customer bots</h3><p>Each workspace’s own Discord bot. You can connect a new token for a customer or disconnect their bot; saved tokens are never shown. Every change is recorded in that workspace’s audit log. The KREO bot is never affected.</p></div>
+      <div className="h"><h3>Customer bots</h3><p>Each workspace’s own Discord bot. You can connect a new token for a customer or disconnect their bot; saved tokens are never shown. Every change is recorded in that workspace’s audit log. The {BRAND} bot is never affected.</p></div>
       {!list.length ? <Empty title="No workspaces yet" /> : (
         <div className="tblwrap">
           <table className="tbl">
@@ -79,10 +80,10 @@ export default function CustomerBots() {
         </>}>
           {edit.mode === "token" ? (
             <div className="ob-form">
-              <p style={{ margin: 0 }}>Paste the customer’s bot token (their app → Bot → Reset Token). KREO checks it with Discord and stores it encrypted for this workspace only.</p>
+              <p style={{ margin: 0 }}>Paste the customer’s bot token (their app → Bot → Reset Token). {BRAND} checks it with Discord and stores it encrypted for this workspace only.</p>
               <input className="input" type="password" autoComplete="off" spellCheck={false} aria-label="Bot token" placeholder="Bot token" value={token} onChange={(e) => { setToken(e.target.value); setFormError(""); }} />
             </div>
-          ) : <p>KREO deletes the token and closes the connection. This workspace’s Discord messages and scheduled posts pause until a bot is connected again.</p>}
+          ) : <p>{BRAND} deletes the token and closes the connection. This workspace’s Discord messages and scheduled posts pause until a bot is connected again.</p>}
           {formError && <p className="ob-err" role="alert">{formError}</p>}
         </Dialog>
       )}

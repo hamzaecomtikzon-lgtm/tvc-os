@@ -11,6 +11,7 @@ import AddToList from "./creator-search/AddToList.jsx";
 import MessageDialog from "./creator-search/MessageDialog.jsx";
 import Lists from "./creator-search/Lists.jsx";
 import Outreach from "./creator-search/Outreach.jsx";
+import { BRAND } from "../lib/brand.js";
 
 /**
  * AI creator search (#creator-search), across three places: the brand's Discord server, KREO's creator
@@ -129,7 +130,7 @@ export default function CreatorSearch() {
 
   return (
     <>
-      <PageHead title="Creator search" desc="Find creators on Discord, KREO and TikTok in one place. Ask in plain words, save them to shortlists and message them from here." />
+      <PageHead title="Creator search" desc={`Find creators on Discord, ${BRAND} and TikTok in one place. Ask in plain words, save them to shortlists and message them from here.`} />
       <section className="cs-ask card2">
         <div className="cs-bar">
           <div className="cs-src" role="tablist" aria-label="Where to search">
@@ -145,7 +146,7 @@ export default function CreatorSearch() {
         </div>
         <div className="cs-examples">{EXAMPLES[src].map((x) => <button key={x} type="button" className="chip" onClick={() => ask(x)}>{x}</button>)}</div>
         {summary && (
-          <p className="cs-summary"><Ico name="check" /><span>Showing <b>{summary.text}</b>{summary.source === "ai" ? " · understood by AI" : ""}{src === "tiktok" && content ? <> · videos about <b>“{content}”</b> <button type="button" className="linkbtn" onClick={() => setContent("")}>remove</button></> : ""}. Switch between Discord, KREO and TikTok to search all three.</span></p>
+          <p className="cs-summary"><Ico name="check" /><span>Showing <b>{summary.text}</b>{summary.source === "ai" ? " · understood by AI" : ""}{src === "tiktok" && content ? <> · videos about <b>“{content}”</b> <button type="button" className="linkbtn" onClick={() => setContent("")}>remove</button></> : ""}. Switch between Discord, {BRAND} and TikTok to search all three.</span></p>
         )}
       </section>
 
@@ -170,7 +171,7 @@ export default function CreatorSearch() {
           <label className="field">Sort by
             <select className="input" value={f.sort} onChange={(e) => setFilters({ ...f, sort: e.target.value })}>
               <option value="gmv">{src === "tiktok" ? "Best match" : "30-day GMV"}</option><option value="followers">Followers</option><option value="level">Level</option>
-              {src !== "tiktok" && <option value="newest">{src === "discord" ? "Newest in server" : "Newest on KREO"}</option>}
+              {src !== "tiktok" && <option value="newest">{src === "discord" ? "Newest in server" : `Newest on ${BRAND}`}</option>}
             </select>
           </label>
         </div>

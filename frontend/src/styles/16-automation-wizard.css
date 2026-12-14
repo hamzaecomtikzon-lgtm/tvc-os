@@ -301,7 +301,7 @@
 .wz-annot b .ico { width: 14px; height: 14px; }
 .wz-annot .wz-dc-tag { margin: 0 0 3px; justify-self: start; }
 .wz-annot.warn { border-color: #f0b232; background: rgba(240, 178, 50, 0.1); }
-.wz-annot.flag { border-color: var(--color-primary); background: rgba(200, 51, 109, 0.16); }
+.wz-annot.flag { border-color: var(--color-primary); background: var(--color-primary-tint); }
 
 .wz-mc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wz-mc-msg { display: flex; align-items: center; gap: 8px; }
@@ -310,7 +310,7 @@
 .wz-mc .wz-dc-who b { color: var(--color-heading); }
 .wz-mc .wz-dc-who small { color: var(--color-text-muted); }
 .wz-mc-lead { margin: 4px 0 10px 38px; font-size: var(--text-small); }
-.wz-mc-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-primary-tint); border-radius: var(--radius-card); background: rgba(200, 51, 109, 0.03); }
+.wz-mc-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-primary-tint); border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-primary) 4%, transparent); }
 .wz-mc-card dl { display: grid; grid-template-columns: 96px 1fr; gap: 8px 10px; margin: 0; font-size: var(--text-small); }
 .wz-mc-card dt { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--color-heading); }
 .wz-mc-card dt .ico { width: 14px; height: 14px; color: var(--color-text-muted); }

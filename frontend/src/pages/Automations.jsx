@@ -6,6 +6,7 @@ import { TiersFields } from "../components/TiersFields.jsx";
 import { SamplesFields } from "../components/SamplesFields.jsx";
 import { ChatFields } from "../components/ChatFields.jsx";
 import { ChanSelect, Drawer, Ico, PageHead, Sw } from "../components/ui.jsx";
+import { BRAND } from "../lib/brand.js";
 
 export function DayChips({ value, onChange }) {
   return (
@@ -103,7 +104,7 @@ export default function Automations() {
         <button className="auto new" type="button" disabled={!isAdmin} onClick={() => go("automation-new", { wz: null })}>
           <span className="disc" style={{ background: "var(--color-primary-tint)", color: "var(--color-primary)" }}><Ico name="plus" /></span>
           <h3 style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-body-sm)", fontWeight: 600, color: "var(--color-heading)" }}>Build a custom automation</h3>
-          <p>Describe what you want in plain words. Kreo drafts it, shows you a live preview, and you deploy it to any channel.</p>
+          <p>Describe what you want in plain words. {BRAND} drafts it, shows you a live preview, and you deploy it to any channel.</p>
         </button>
       </div>
       {editing && <Editor a={AUTOS.find((x) => x.key === editing)} close={() => setEditing(null)} />}

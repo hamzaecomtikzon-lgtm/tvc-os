@@ -2,10 +2,8 @@
    Rendered inside .site, so it shares the tokens, buttons, inputs and Discord
    preview from site.css. Same k- naming to stay clear of the app shell styles. */
 .site {
-  --color-overlay: rgba(31, 26, 36, 0.32);
-  --color-discord-hover: #3a3c42;
   --radius-md: 6px;
-  --shadow-dialog: rgba(76, 52, 129, 0.14) 0px 18px 50px -8px, rgba(76, 52, 129, 0.06) 0px 2px 8px 0px;
+  --shadow-dialog: var(--shadow-sheet);
 }
 .k-micro { font-size: var(--text-micro); color: var(--color-text-muted); }
 .site .k-btn.subtle { background: var(--color-accent-tint); border-color: transparent; color: var(--color-accent); }
@@ -219,9 +217,9 @@ button.k-cat { cursor: pointer; }
 
 /* Step 1: your brand */
 .k-opt { font-weight: 400; font-size: var(--text-micro); color: var(--color-text-subtle); margin-left: 6px; }
-.k-logo { width: 96px; height: 64px; border-radius: var(--radius-xl); border: 1px dashed var(--color-border-strong); display: grid; place-items: center; background: var(--color-surface-subtle); color: var(--color-text-subtle); overflow: hidden; flex: none; padding: 6px; }
-.k-logo.has { border-style: solid; border-color: var(--color-border); background: repeating-conic-gradient(#f1f1f1 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
-.k-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.k-logoup .k-logo { width: 96px; height: 64px; border-radius: var(--radius-xl); border: 1px dashed var(--color-border-strong); display: grid; place-items: center; background: var(--color-surface-subtle); color: var(--color-text-subtle); overflow: hidden; flex: none; padding: 6px; }
+.k-logoup .k-logo.has { border-style: solid; border-color: var(--color-border); background: repeating-conic-gradient(#f1f1f1 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.k-logoup .k-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .k-2col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .k-card { border-radius: var(--radius-2xl); padding: 18px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 30px -12px rgba(16, 24, 40, .45); display: grid; gap: 4px; min-height: 210px; position: relative; overflow: hidden; }
 .k-card::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; background: rgba(255, 255, 255, .12); }

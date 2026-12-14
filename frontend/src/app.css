@@ -1,4 +1,4 @@
-/* Signed-in Kreo app styles, split by feature. Order matters: keep these imports in sequence (the cascade depends on it). */
+/* App styles (signed-in app and public site), split by feature. Order matters: keep these imports in sequence (the cascade depends on it). */
 @import "./styles/01-tokens.css";
 @import "./styles/02-base.css";
 @import "./styles/03-shell-dashboard.css";
@@ -15,3 +15,4 @@
 @import "./styles/14-inbox-ux.css";
 @import "./styles/15-billing.css";
 @import "./styles/16-automation-wizard.css";
+@import "./styles/17-theme-switch.css";

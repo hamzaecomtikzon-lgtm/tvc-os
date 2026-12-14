@@ -21,6 +21,7 @@ import { useWide, useInbox, useOwnBotInfo } from "./inbox/hooks.js";
 import Thread from "./inbox/Thread.jsx";
 import Details from "./inbox/Details.jsx";
 import NewMessage from "./inbox/NewMessage.jsx";
+import { BRAND } from "../lib/brand.js";
 
 export { CHANNELS, ChannelBadge, unreadOutreach } from "./inbox/shared.jsx";
 
@@ -75,7 +76,7 @@ export default function Inbox() {
         <button type="button" className={"ux-fold" + (folder === "starred" ? " on" : "")} onClick={() => setView({ box: "starred", dm: null, ch: null })}>
           <span className="ux-star on" aria-hidden="true">★</span><span>Starred</span>{people.filter((p) => p.starred).length > 0 && <small className="n">{people.filter((p) => p.starred).length}</small>}
         </button>
-        {tiktokOff && <p className="ux-railnote">TikTok Shop DMs go through Euka (send and read replies) or Cruva (send only). KREO has no TikTok API of its own. Connect one in Settings → CRM &amp; data.</p>}
+        {tiktokOff && <p className="ux-railnote">TikTok Shop DMs go through Euka (send and read replies) or Cruva (send only). {BRAND} has no TikTok API of its own. Connect one in Settings → CRM &amp; data.</p>}
       </nav>
 
       <div className="ux-list">
@@ -105,7 +106,7 @@ export default function Inbox() {
               </button>
             );
           })}
-          {!list.length && <Empty title={people.length ? "No conversations match" : "No conversations yet"}>{people.length ? "Try another folder or filter." : "Welcome DMs, KREO introductions and TikTok Shop DMs all land here. Press New message to start one."}</Empty>}
+          {!list.length && <Empty title={people.length ? "No conversations match" : "No conversations yet"}>{people.length ? "Try another folder or filter." : `Welcome DMs, ${BRAND} introductions and TikTok Shop DMs all land here. Press New message to start one.`}</Empty>}
         </div>
       </div>
 

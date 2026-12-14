@@ -11,6 +11,7 @@ import { api } from "../../services/api.js";
 import { Dialog, Ico } from "../ui.jsx";
 import Checkout from "./Checkout.jsx";
 import { billingChanged, cycleText, day, money, requestId } from "./common.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 const ENTITLED = ["trialing", "active", "past_due"];
 // Subscription actions carry the version the screen was showing, so a stale screen can't act on old state.
@@ -25,7 +26,7 @@ export function demoView(data) {
   const plan = data.plans.find((p) => p.key === (live ? sub.plan : "free"));
   return {
     ...data, subscription: sub, payments: d.payments, isDemo: true, canManage: true, canView: true, demo: d,
-    provider: { id: "demo", label: "KREO Demo Checkout", ready: true },
+    provider: { id: "demo", label: `${BRAND} Demo Checkout`, ready: true },
     effective: { plan: plan?.key || "free", name: plan?.name || "Free", source: live ? "demo" : "free", grace: sub?.status === "past_due" },
     features: data.features.map((f) => ({ ...f, included: Boolean(plan?.features[f.key]) })),
     usage: data.usage.map((u) => ({ ...u, limit: plan ? plan.limits[u.key] ?? null : u.limit })),
@@ -149,7 +150,7 @@ export function usePlanActions(view, reload) {
         onConfirm={async (body) => { const r = await demo.run("cancel", body); if (r?.ok !== false) close(); }} />}
       {dialog.type === "off" && (
         <Dialog title="Payments aren’t switched on yet" onClose={close} actions={<button className="btn sm primary" type="button" onClick={close}>OK</button>}>
-          <p>KREO hasn’t turned on paid plans yet, so there’s nothing to pay. Your workspace keeps working exactly as it does today.</p>
+          <p>{BRAND} hasn’t turned on paid plans yet, so there’s nothing to pay. Your workspace keeps working exactly as it does today.</p>
         </Dialog>
       )}
       {dialog.type === "free" && (
@@ -159,15 +160,15 @@ export function usePlanActions(view, reload) {
       )}
       {dialog.type === "real" && (
         <Dialog title={`${dialog.kind === "downgrade" ? "Downgrade" : dialog.kind === "upgrade" ? "Upgrade" : "Switch"} to ${dialog.plan.name} (${dialog.cycle})`} onClose={close} actions={<><button className="btn sm ghost" type="button" onClick={close}>Not now</button><button className="btn sm primary" type="button" disabled={busy} onClick={realCheckout}>{busy ? "Opening checkout…" : `Continue to ${view.provider.label}`}</button></>}>
-          <p>You’ll pay on {view.provider.label}’s secure checkout page. KREO never sees your card details.</p>
+          <p>You’ll pay on {view.provider.label}’s secure checkout page. {BRAND} never sees your card details.</p>
           {live && <p>Your current plan is cancelled automatically once the new one is confirmed. {view.provider.label} doesn’t prorate, so any unused time on the old plan isn’t credited automatically. Contact us if you need a refund.</p>}
-          <p className="muted bl-small">The new plan turns on when {view.provider.label} confirms the payment to KREO, usually within a minute.</p>
+          <p className="muted bl-small">The new plan turns on when {view.provider.label} confirms the payment to {BRAND}, usually within a minute.</p>
         </Dialog>
       )}
       {dialog.type === "contact" && (
         <Dialog title={`Talk to us about ${dialog.plan.name}`} onClose={close} actions={result ? <button className="btn sm primary" type="button" onClick={close}>Done</button> : <><button className="btn sm ghost" type="button" onClick={close}>Cancel</button><button className="btn sm primary" type="button" disabled={busy} onClick={contact}>Send</button></>}>
           {result ? (
-            <p><Ico name="check" /> Thanks, the KREO team has your request.{result.email && <> You can also email <a href={"mailto:" + result.email}>{result.email}</a>.</>}</p>
+            <p><Ico name="check" /> Thanks, the {BRAND} team has your request.{result.email && <> You can also email <a href={"mailto:" + result.email}>{result.email}</a>.</>}</p>
           ) : (
             <label className="ob-form">What do you need? (optional)<textarea rows={4} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Number of brands, creators, team size, anything custom" /></label>
           )}

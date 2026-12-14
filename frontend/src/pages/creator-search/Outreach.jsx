@@ -5,6 +5,7 @@ import { api } from "../../services/api.js";
 import { Empty, Ico } from "../../components/ui.jsx";
 import { STATUS, HOW, FOUND } from "./constants.js";
 import { ago } from "./format.js";
+import { BRAND } from "../../lib/brand.js";
 
 function Outreach({ rows }) {
   const { go, toast, user } = useApp();
@@ -41,7 +42,7 @@ function Outreach({ rows }) {
               <tr onClick={() => setOpen(open === o.id ? null : o.id)}>
                 <td><div className="kcr-who"><span className="kb-pa">{o.avatar ? <img src={o.avatar} alt="" /> : (o.name || "?").slice(0, 1).toUpperCase()}</span><span><b>{o.name}</b><small>{o.tiktok ? "@" + o.tiktok : ""}</small></span></div></td>
                 <td><span className={"pill " + (STATUS[o.status]?.[0] || "")}>{STATUS[o.status]?.[1] || o.status}</span></td>
-                <td>{FOUND[o.source] || "KREO"}</td>
+                <td>{FOUND[o.source] || BRAND}</td>
                 <td>{HOW[o.via] || o.via}</td>
                 <td>{o.by || "–"}</td>
                 <td className="muted">{ago(o.updatedAt)}</td>
@@ -66,7 +67,7 @@ function Outreach({ rows }) {
   );
 }
 
-const REPLY_TO = { kreo: "to KREO", brand: "to your bot", tiktok: "on TikTok", you: "you, on TikTok" };
+const REPLY_TO = { kreo: `to ${BRAND}`, brand: "to your bot", tiktok: "on TikTok", you: "you, on TikTok" };
 /** The creator's latest message (not one of ours). */
 const theirs = (o) => (o.replies || []).filter((r) => r.to !== "you").at(-1) || null;
 

@@ -6,6 +6,7 @@ import { useCommunity } from "../../hooks/useCommunity.js";
 import { initials } from "../../lib/format.js";
 import { Dialog, Ico } from "../ui.jsx";
 import { CHANNELS, ORDER, clean, ChannelBadge } from "./shared.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 /** Start a conversation: pick the channel, the person, write, send. */
 function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
@@ -66,14 +67,14 @@ function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
         <div className="ux-seg" role="tablist" aria-label="Channel">
           {ORDER.map((k) => <button key={k} type="button" role="tab" aria-selected={ch === k} className={ch === k ? "on" : ""} onClick={() => setCh(k)}><ChannelBadge ch={k} size="sm" />{CHANNELS[k].name}</button>)}
         </div>
-        <p className="muted ux-micro">{botOff ? <>{ownBot.msg} <button className="btn sm" type="button" onClick={() => { onClose(); go("workspace", { set: "bot" }); }}>Open Bot &amp; server</button></> : ch === "discord" ? `From ${ownBot.name} to someone in your Discord server.` : ch === "kreo" ? `To a KREO creator who’s in your Discord server, as a DM from ${ownBot.name}. Discord only lets your bot DM people who share a server with it.` : tiktokOff ? "KREO has no TikTok API of its own. Connect Euka or Cruva in Settings → CRM & data to send TikTok Shop DMs." : "A TikTok Shop DM from your shop, through Euka (replies show up here) or Cruva."}</p>
+        <p className="muted ux-micro">{botOff ? <>{ownBot.msg} <button className="btn sm" type="button" onClick={() => { onClose(); go("workspace", { set: "bot" }); }}>Open Bot &amp; server</button></> : ch === "discord" ? `From ${ownBot.name} to someone in your Discord server.` : ch === "kreo" ? `To a ${BRAND} creator who’s in your Discord server, as a DM from ${ownBot.name}. Discord only lets your bot DM people who share a server with it.` : tiktokOff ? `${BRAND} has no TikTok API of its own. Connect Euka or Cruva in Settings → CRM & data to send TikTok Shop DMs.` : "A TikTok Shop DM from your shop, through Euka (replies show up here) or Cruva."}</p>
         {ch === "tiktok" ? (
           <label className="field">TikTok handle<input className="input" placeholder="@creator" value={handle} disabled={tiktokOff} onChange={(e) => setHandle(e.target.value)} /></label>
         ) : to ? (
           <div className="ux-to"><span className="ux-av">{initials(to.name)}</span><div><b>{to.name}</b><span>{to.sub}</span></div><button className="btn sm ghost" type="button" onClick={() => setTo(null)}>Change</button></div>
         ) : (
           <>
-            <label className="field">To<input className="input" autoFocus placeholder={ch === "discord" ? `Search ${members.length} members` : "Search KREO creators"} value={find} onChange={(e) => setFind(e.target.value)} /></label>
+            <label className="field">To<input className="input" autoFocus placeholder={ch === "discord" ? `Search ${members.length} members` : `Search ${BRAND} creators`} value={find} onChange={(e) => setFind(e.target.value)} /></label>
             <div className="ux-pick" role="listbox" aria-label="People">
               {options.map((o) => <button key={o.id} type="button" role="option" aria-selected="false" disabled={o.off || botOff} onClick={() => setTo(o)}><span className="ux-av">{initials(o.name)}</span><span><b>{o.name}</b><small>{o.sub}</small></span></button>)}
               {!options.length && <span className="muted ux-micro" style={{ padding: 8 }}>{ch === "kreo" && kreoHits === null ? "Searching…" : "No one matches."}</span>}

@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../services/api.js";
 import { Ico } from "../ui.jsx";
 import { billingChanged, cycleText, day, money, requestId } from "./common.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 export const COUNTRIES = [["US", "United States"], ["GB", "United Kingdom"], ["CA", "Canada"], ["AU", "Australia"], ["DE", "Germany"], ["FR", "France"], ["NL", "Netherlands"], ["ES", "Spain"], ["IT", "Italy"], ["IE", "Ireland"], ["IN", "India"], ["AE", "United Arab Emirates"], ["SG", "Singapore"], ["PK", "Pakistan"]];
 const digits = (s) => String(s || "").replace(/\D/g, "");
@@ -145,7 +146,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
           <div className="co-state">
             <div className="co-bank"><b>Demo Bank</b><span>Secure verification</span></div>
             <h3>Confirm {purpose === "addCard" ? "your card" : `a payment of ${money(due)}`}</h3>
-            <p>Your bank is asking you to confirm this {purpose === "addCard" ? "card" : "payment"} to <b>KREO</b>. In a real payment this would happen in your banking app.</p>
+            <p>Your bank is asking you to confirm this {purpose === "addCard" ? "card" : "payment"} to <b>{BRAND}</b>. In a real payment this would happen in your banking app.</p>
             <div className="co-acts">
               <button className="btn" type="button" onClick={() => submit("fail")}>Fail authentication</button>
               <button className="btn primary" type="button" onClick={() => submit("approve")}>Complete authentication</button>
@@ -223,7 +224,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
             {purpose === "subscribe" && (
               <aside className="co-sum" aria-label="Order summary">
                 <span className="muted bl-small">Order summary</span>
-                <div className="co-plan"><b>KREO {plan.name}</b><span>{cycleText(cycle)} billing</span></div>
+                <div className="co-plan"><b>{BRAND} {plan.name}</b><span>{cycleText(cycle)} billing</span></div>
                 <div className="seg" role="group" aria-label="Billing frequency">
                   {["monthly", "yearly"].map((c) => <button key={c} type="button" className={cycle === c ? "on" : ""} aria-pressed={cycle === c} onClick={() => setCycle(c)}>{cycleText(c)}</button>)}
                 </div>
@@ -252,7 +253,7 @@ export default function Checkout({ demo, purpose = "subscribe", plan, cycle: cyc
                       {quote.trial
                         ? <p>Your free trial ends on <b>{day(quote.trial.endsAt)}</b>. Then you’ll be charged <b>{money(quote.recurring)}</b> {cycle === "yearly" ? "every year" : "every month"} until you cancel. Cancel before the trial ends and you won’t be charged.</p>
                         : <p>{quote.credit > 0 ? "Your new billing period starts today. " : ""}Then <b>{money(quote.recurring)}</b> {cycle === "yearly" ? "every year" : "every month"} from <b>{day(quote.renewsAt)}</b>, until you cancel.</p>}
-                      <p className="muted bl-small">By confirming, you authorize KREO to charge this payment method for future payments under these terms. Cancel anytime in Settings → Plan & billing. Prices, taxes and discounts shown are illustrative.</p>
+                      <p className="muted bl-small">By confirming, you authorize {BRAND} to charge this payment method for future payments under these terms. Cancel anytime in Settings → Plan & billing. Prices, taxes and discounts shown are illustrative.</p>
                     </div>
                   </>
                 ) : !quoteErr && <div className="skel" />}

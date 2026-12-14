@@ -8,6 +8,7 @@ import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { Ico, Skel } from "./ui.jsx";
 import { discordMd } from "../lib/discordMarkdown.js";
+import { BRAND } from "../lib/brand.js";
 
 const ID_RE = /^\d{17,20}$/;
 const time = (iso) => {
@@ -16,7 +17,7 @@ const time = (iso) => {
   return sameDay ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
 const stamp = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const FILTERS = [["all", "All"], ["reply", "Needs reply"], ["creators", "Joined KREO"]];
+const FILTERS = [["all", "All"], ["reply", "Needs reply"], ["creators", `Joined ${BRAND}`]];
 
 function Av({ c, size = 40 }) {
   return <span className="ki-av" style={{ width: size, height: size }}>{c?.avatar ? <img src={c.avatar} alt="" /> : (c?.name || "?").slice(0, 1).toUpperCase()}</span>;
@@ -126,7 +127,7 @@ function Thread({ userId, conv, onBack, onChange }) {
         <Av c={who} size={38} />
         <div style={{ minWidth: 0 }}>
           <b>{who.name || userId}</b>
-          <span className="muted">{[who.user && "@" + who.user + " on Discord", who.tiktok && "TikTok @" + who.tiktok, who.creatorStatus === "joined" && "Joined KREO"].filter(Boolean).join(" · ") || "Discord id " + userId}</span>
+          <span className="muted">{[who.user && "@" + who.user + " on Discord", who.tiktok && "TikTok @" + who.tiktok, who.creatorStatus === "joined" && `Joined ${BRAND}`].filter(Boolean).join(" · ") || "Discord id " + userId}</span>
         </div>
       </header>
       <div className="ki-msgs" aria-live="polite">
@@ -146,10 +147,10 @@ function Thread({ userId, conv, onBack, onChange }) {
       <footer className="ki-compose">
         {err && <p className="ki-err" role="alert">{err}</p>}
         <div className="ki-box">
-          <textarea ref={box} rows={1} maxLength={2000} placeholder={`Message ${who.name || ""} from KREO…`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Reply" />
+          <textarea ref={box} rows={1} maxLength={2000} placeholder={`Message ${who.name || ""} from ${BRAND}…`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Reply" />
           <button className="btn primary" type="button" disabled={sending || !text.trim()} onClick={send} aria-label="Send"><Ico name="send" />{sending ? "Sending…" : "Send"}</button>
         </div>
-        <small className="muted">Enter to send · Shift+Enter for a new line. Sent from KREO, in its own DM conversation.</small>
+        <small className="muted">Enter to send · Shift+Enter for a new line. Sent from {BRAND}, in its own DM conversation.</small>
       </footer>
     </div>
   );
@@ -215,7 +216,7 @@ function NewMessage({ guilds, botName, botAvatar, onBack, onSent }) {
           {list === null ? (
             <label className="field">Their Discord user id
               <input className={"input" + (errField === "userId" ? " bad" : "")} inputMode="numeric" placeholder="e.g. 712345678901234567" value={userId} onChange={(e) => setUserId(e.target.value.replace(/\D/g, ""))} />
-              <small>KREO can’t list members until Server Members Intent is on. In Discord: Developer Mode → right-click the member → Copy User ID.</small>
+              <small>{BRAND} can’t list members until Server Members Intent is on. In Discord: Developer Mode → right-click the member → Copy User ID.</small>
             </label>
           ) : (
             <label className="field">To
@@ -242,9 +243,9 @@ function NewMessage({ guilds, botName, botAvatar, onBack, onSent }) {
             <label className="cr-check"><input type="checkbox" checked={card} onChange={(e) => setCard(e.target.checked)} />Send as a card with a title and button</label>
             {card && (
               <>
-                <label className="field">Title<input className="input" maxLength={256} placeholder="e.g. Welcome to KREO" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+                <label className="field">Title<input className="input" maxLength={256} placeholder={`e.g. Welcome to ${BRAND}`} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
                 <div className="frow">
-                  <label className="field">Button label<input className="input" maxLength={80} placeholder="Open KREO" value={btn.label} onChange={(e) => setBtn({ ...btn, label: e.target.value })} /></label>
+                  <label className="field">Button label<input className="input" maxLength={80} placeholder={`Open ${BRAND}`} value={btn.label} onChange={(e) => setBtn({ ...btn, label: e.target.value })} /></label>
                   <label className="field">Button link<input className={"input" + (errField === "buttonUrl" ? " bad" : "")} placeholder="https://…" value={btn.url} onChange={(e) => setBtn({ ...btn, url: e.target.value.trim() })} /></label>
                 </div>
               </>
@@ -263,7 +264,7 @@ function NewMessage({ guilds, botName, botAvatar, onBack, onSent }) {
           </div>
         </div>
         <div className="kb-row">
-          <button className="btn primary" type="button" disabled={sending || !text.trim() || !ID_RE.test(userId)} onClick={send}><Ico name="send" />{sending ? "Sending…" : "Send from KREO"}</button>
+          <button className="btn primary" type="button" disabled={sending || !text.trim() || !ID_RE.test(userId)} onClick={send}><Ico name="send" />{sending ? "Sending…" : `Send from ${BRAND}`}</button>
           <button className="btn ghost" type="button" onClick={onBack}>Cancel</button>
           {result && !result.ok && <span className="kb-result bad" role="status"><Ico name="x" />{result.result}</span>}
         </div>

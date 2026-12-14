@@ -8,6 +8,7 @@ import { useEuka } from "../EukaConnect.jsx";
 import { fmtTime, initials } from "../../lib/format.js";
 import { Ico } from "../ui.jsx";
 import { CHANNELS, ORDER, PHONE_RE, STATUS, keyOk, ChannelBadge } from "./shared.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 /** Where a person can be reached on each channel, for starting a conversation there. */
 function reach(p, members) {
@@ -15,7 +16,7 @@ function reach(p, members) {
   return {
     discord: member ? { ok: true } : { ok: false, why: "Not in your Discord server. Discord only lets your bot DM people who share a server with it." },
     // A KREO creator is answered from the brand's own bot, which needs them in the brand's server.
-    kreo: member ? { ok: true } : { ok: false, why: `${p.name} isn’t in your Discord server yet. Discord only lets your bot DM people who share a server with it, and the inbox never sends from the KREO bot. Once they join with the invite KREO sent, reply here from your bot.` },
+    kreo: member ? { ok: true } : { ok: false, why: `${p.name} isn’t in your Discord server yet. Discord only lets your bot DM people who share a server with it, and the inbox never sends from the ${BRAND} bot. Once they join with the invite ${BRAND} sent, reply here from your bot.` },
     tiktok: p.tiktok ? { ok: true } : { ok: false, why: "No TikTok handle linked yet. Link one in the details panel (Discord) to message them on TikTok." },
   };
 }
@@ -50,8 +51,8 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
   else if (ch === "kreo" && !r.kreo.ok) blocked = r.kreo.why;
   else if (ch === "tiktok") {
     if (!p.tiktok) blocked = r.tiktok.why;
-    else if (tiktokOff) blocked = "KREO has no TikTok API of its own. Connect Euka (send and read replies) or Cruva (send only) in Settings → CRM & data to message on TikTok.";
-    else if (conv && !o.eukaThreadId) blocked = o.via === "tiktok" ? "Sent through Cruva: their replies arrive in your TikTok Shop / Cruva inbox. KREO can’t read or answer them there yet." : "Waiting for their reply on TikTok. You can answer here once they reply (checked every 5 minutes).";
+    else if (tiktokOff) blocked = `${BRAND} has no TikTok API of its own. Connect Euka (send and read replies) or Cruva (send only) in Settings → CRM & data to message on TikTok.`;
+    else if (conv && !o.eukaThreadId) blocked = o.via === "tiktok" ? `Sent through Cruva: their replies arrive in your TikTok Shop / Cruva inbox. ${BRAND} can’t read or answer them there yet.` : "Waiting for their reply on TikTok. You can answer here once they reply (checked every 5 minutes).";
   }
   const send = async () => {
     const v = text.trim();

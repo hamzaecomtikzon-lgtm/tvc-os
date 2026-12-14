@@ -4,7 +4,7 @@
 .kb-id { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .kb-id h3 { font-size: var(--text-h5); display: flex; align-items: center; gap: 8px; }
 .kb-id .muted { font-size: var(--text-micro); font-family: var(--font-mono); }
-.kb-av { width: 52px; height: 52px; border-radius: 50%; background: #5b4cf5; color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-size: 22px; }
+.kb-av { width: 52px; height: 52px; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-foreground); display: grid; place-items: center; overflow: hidden; flex: none; font-size: 22px; }
 .kb-av img { width: 100%; height: 100%; object-fit: cover; }
 .kb-err { color: var(--color-danger); font-size: var(--text-small); }
 .kb-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -33,14 +33,14 @@
 .kb-preview { background: #1e1f22; border-radius: var(--radius-card); padding: 14px; color: #dbdee1; display: grid; gap: 10px; min-width: 0; }
 .kb-prev-l { font-size: var(--text-micro); color: #949ba4; }
 .kb-msg { display: flex; gap: 12px; }
-.kb-mav { width: 40px; height: 40px; border-radius: 50%; background: #5b4cf5; color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; }
+.kb-mav { width: 40px; height: 40px; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-foreground); display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 600; }
 .kb-mav img { width: 100%; height: 100%; object-fit: cover; }
 .kb-mh { display: flex; gap: 6px; align-items: center; }
 .kb-mh b { color: #f2f3f5; font-weight: 600; font-size: 15px; }
 .kb-mh small { color: #949ba4; font-size: 12px; }
 .kb-app { background: #5865f2; color: #fff; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; }
 .kb-txt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin-top: 2px; }
-.kb-embed { margin-top: 6px; background: #2b2d31; border-left: 4px solid #5b4cf5; border-radius: 4px; padding: 10px 14px; max-width: 440px; }
+.kb-embed { margin-top: 6px; background: #2b2d31; border-left: 4px solid var(--color-brand); border-radius: 4px; padding: 10px 14px; max-width: 440px; }
 .kb-embed b { color: #00a8fc; font-weight: 600; font-size: 15px; display: block; margin-bottom: 6px; overflow-wrap: anywhere; }
 .kb-embed p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .kb-btn { display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; background: #4e5058; color: #fff; font-size: 14px; font-weight: 500; padding: 6px 14px; border-radius: 4px; }
@@ -69,11 +69,11 @@
 
 /* Official KREO bot: "Add KREO to your server" (Settings and setup) */
 .kc-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.kc-av { flex: none; border-radius: 50%; overflow: hidden; display: inline-grid; place-items: center; background: #5b4cf5; color: #fff; font-weight: 700; }
+.kc-av { flex: none; border-radius: 50%; overflow: hidden; display: inline-grid; place-items: center; background: var(--color-primary); color: var(--color-primary-foreground); font-weight: 700; }
 .kc-av img { width: 100%; height: 100%; object-fit: cover; }
 .kc-txt { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .kc-txt b { color: var(--color-heading); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-.kc-txt span { color: var(--color-muted, #6b6b6b); font-size: var(--text-small); }
+.kc-txt span { color: var(--color-text-muted); font-size: var(--text-small); }
 .kc-app { background: #5865f2; color: #fff !important; font-size: 10px !important; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
 .kc-setup { align-items: center; }
 

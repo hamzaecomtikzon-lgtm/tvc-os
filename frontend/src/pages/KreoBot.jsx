@@ -6,6 +6,7 @@ import { CreatorDatabase, InviteCreators } from "../components/KreoCreators.jsx"
 import KreoInbox from "../components/KreoInbox.jsx";
 import CustomerBots from "../components/CustomerBots.jsx";
 import PaymentIntegrations from "../components/PaymentIntegrations.jsx";
+import { BRAND } from "../lib/brand.js";
 
 const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -44,8 +45,8 @@ export default function KreoBot() {
   };
 
   if (!conn.platformAdmin) return <Empty title="Not available">This page is for the platform’s admins.</Empty>;
-  if (error && !st) return <><PageHead title="KREO bot" /><Empty title="Couldn’t load the KREO bot">{error.message}</Empty></>;
-  if (!st) return <><PageHead title="KREO bot" /><Skel n={3} /></>;
+  if (error && !st) return <><PageHead title={`${BRAND} bot`} /><Empty title={`Couldn’t load the ${BRAND} bot`}>{error.message}</Empty></>;
+  if (!st) return <><PageHead title={`${BRAND} bot`} /><Skel n={3} /></>;
 
   const g = st.gateway;
   const state = !st.configured ? ["line", "Not set up"] : st.error && !st.bot ? ["rose", "Token rejected"] : g.connected ? ["good", "Online"] : g.off ? ["line", "Live connection off"] : g.running ? ["line", "Connecting…"] : ["rose", "Disconnected"];
@@ -55,11 +56,11 @@ export default function KreoBot() {
   const tab = KB_TABS.some(([k]) => k === view.kb) ? view.kb : "overview";
   const go = (kb) => setView({ kb });
   const membersOn = Boolean(st.intents?.members && g.members);
-  const noServer = <Empty title="KREO isn’t in a server yet">Use <b>Add KREO to a server</b> at the top and pick your testing server first.</Empty>;
+  const noServer = <Empty title={`${BRAND} isn’t in a server yet`}>Use <b>Add {BRAND} to a server</b> at the top and pick your testing server first.</Empty>;
 
   return (
     <>
-      <PageHead title="KREO bot" desc="The platform’s own Discord bot, separate from each brand’s bot. Invite creators, manage the creator database and message people from KREO." />
+      <PageHead title={`${BRAND} bot`} desc={`The platform’s own Discord bot, separate from each brand’s bot. Invite creators, manage the creator database and message people from ${BRAND}.`} />
       <div className="kb">
         {/* Always visible: who KREO is, whether it's online, and the connection controls. */}
         <section className="card2 kb-bar">
@@ -71,7 +72,7 @@ export default function KreoBot() {
           <span className={"pill " + state[0]}>{state[0] === "good" && <i className="dot-ok" />}{state[1]}</span>
           {ready && (
             <div className="kb-bar-acts">
-              {st.inviteUrl && <a className="btn primary sm" href={st.inviteUrl} target="_blank" rel="noreferrer"><Ico name="plus" />Add KREO to a server</a>}
+              {st.inviteUrl && <a className="btn primary sm" href={st.inviteUrl} target="_blank" rel="noreferrer"><Ico name="plus" />Add {BRAND} to a server</a>}
               {g.connected || g.running
                 ? <button className="btn sm" type="button" disabled={!!busy} onClick={() => act("disconnect")}>{busy === "disconnect" ? "Disconnecting…" : "Disconnect"}</button>
                 : <button className="btn sm" type="button" disabled={!!busy || g.off} onClick={() => act("connect")}><Ico name="plug" />{busy === "connect" ? "Connecting…" : "Connect"}</button>}
@@ -82,7 +83,7 @@ export default function KreoBot() {
         </section>
 
         {/* Payment integrations don't depend on the KREO bot, so they're reachable before it's set up. */}
-        {!st.configured ? (tab === "payments" ? <><button className="btn sm ghost" type="button" onClick={() => go("overview")}><Ico name="back" />KREO bot setup</button><PaymentIntegrations /></> : <>
+        {!st.configured ? (tab === "payments" ? <><button className="btn sm ghost" type="button" onClick={() => go("overview")}><Ico name="back" />{BRAND} bot setup</button><PaymentIntegrations /></> : <>
           <section className="card2"><Setup /></section><CustomerBots />
           <section className="card2 kb-jump"><button type="button" onClick={() => go("payments")}><Ico name="card" /><span><b>Payment integrations</b><small>{KB_TABS.find(([k]) => k === "payments")[3]}</small></span><Ico name="chevRight" /></button></section>
         </>) : (
@@ -92,21 +93,21 @@ export default function KreoBot() {
             {tab === "overview" && (
               <div className="kb-grid">
                 <section className="card2">
-                  <div className="h"><h3>Status</h3><p>Connecting, disconnecting or restarting KREO never affects customer bots.</p></div>
+                  <div className="h"><h3>Status</h3><p>Connecting, disconnecting or restarting {BRAND} never affects customer bots.</p></div>
                   <div className="kb-facts">
                     <div><span>Live events</span><b>{g.connected ? `Connected${g.since ? " since " + when(g.since) : ""}` : g.error || (g.off ? "Off (KREO_DISCORD_GATEWAY=off)" : "Not connected")}</b></div>
                     <div><span>Server Members intent</span><b>{membersOn ? "On" : "Off"}</b></div>
                     <div><span>Servers</span><b>{st.guilds.length}</b></div>
                   </div>
                   <ul className="kb-checks">
-                    <Check ok={st.guilds.length > 0} title="In at least one server" fix="Use “Add KREO to a server” at the top." />
-                    <Check ok={membersOn} title="Server Members Intent on" fix="Needed to pick members from a list and to invite new members automatically. Turn it on in the Discord Developer Portal (KREO app → Bot), then press Restart." />
+                    <Check ok={st.guilds.length > 0} title="In at least one server" fix={`Use “Add ${BRAND} to a server” at the top.`} />
+                    <Check ok={membersOn} title="Server Members Intent on" fix={`Needed to pick members from a list and to invite new members automatically. Turn it on in the Discord Developer Portal (${BRAND} app → Bot), then press Restart.`} />
                     <Check ok={g.connected} title="Live connection" fix="Needed for replies, “join” messages and auto-invites. Press Connect at the top." />
                   </ul>
-                  <small className="muted">The invite asks only for View Channels, Send Messages, Embed Links and Read Message History (permissions {st.permissions}): KREO talks in DMs and can’t change a server.</small>
+                  <small className="muted">The invite asks only for View Channels, Send Messages, Embed Links and Read Message History (permissions {st.permissions}): {BRAND} talks in DMs and can’t change a server.</small>
                 </section>
                 <section className="card2">
-                  <div className="h"><h3>Servers</h3><p>KREO can DM people who share one of these servers with it.</p></div>
+                  <div className="h"><h3>Servers</h3><p>{BRAND} can DM people who share one of these servers with it.</p></div>
                   {st.guilds.length ? (
                     <ul className="kb-guilds">
                       {st.guilds.map((x) => (
@@ -116,7 +117,7 @@ export default function KreoBot() {
                         </li>
                       ))}
                     </ul>
-                  ) : <Empty title="Not in any server yet">Use “Add KREO to a server” at the top and pick your testing server.</Empty>}
+                  ) : <Empty title="Not in any server yet">Use “Add {BRAND} to a server” at the top and pick your testing server.</Empty>}
                 </section>
                 <section className="card2 kb-jump">
                   <div className="h"><h3>What do you want to do?</h3></div>
@@ -144,7 +145,7 @@ export const KB_TABS = [
   ["overview", "Overview", "home", "Status, servers and setup checks"],
   ["creators", "Creator database", "users", "Everyone who joined or was invited, with level and GMV"],
   ["invite", "Invite creators", "send", "Send the Join KREO button, and turn auto-invite on or off"],
-  ["messages", "Messages", "chat", "KREO’s inbox: reply to creators and start new conversations"],
+  ["messages", "Messages", "chat", `${BRAND}’s inbox: reply to creators and start new conversations`],
   ["bots", "Customer bots", "server", "Each workspace’s own Discord bot: status, connect a token for a customer, disconnect"],
   ["payments", "Payment integrations", "card", "Whop and Stripe status, setup checklist, plans, overrides and the webhook log"],
 ];

@@ -4,16 +4,17 @@ import { useApp } from "../../context/app.js";
 import { api } from "../../services/api.js";
 import { Dialog, Ico } from "../../components/ui.jsx";
 import { useEuka } from "../../components/EukaConnect.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 /** How a message can reach this creator: [{ key, path, body, icon, label, about }], best first. */
 function routesFor(c, server, euka) {
   const srv = server ? <b>{server}</b> : "your server";
   const bot = (id) => ({ key: "discord", path: `/creator-search/discord/${id}/message`, icon: "chat", label: "Your bot on Discord", about: <>{c.name} is in {srv}, so your bot DMs them. Replies show up in Onboarding & DMs.</> });
   const viaKreo = (id, inServer) => ({
-    key: "kreo", path: `/creator-search/${id}/message`, icon: inServer ? "chat" : "server", label: inServer ? "Your bot on Discord" : "KREO introduction",
+    key: "kreo", path: `/creator-search/${id}/message`, icon: inServer ? "chat" : "server", label: inServer ? "Your bot on Discord" : `${BRAND} introduction`,
     about: inServer
       ? <>{c.name} is in {srv}, so this goes from <b>your bot</b>. Replies show up in Onboarding & DMs.</>
-      : <>{c.name} isn’t in your server yet, so <b>KREO</b> delivers it, with a button to join {srv}. When they join, your bot sends it again and the chat continues there.</>,
+      : <>{c.name} isn’t in your server yet, so <b>{BRAND}</b> delivers it, with a button to join {srv}. When they join, your bot sends it again and the chat continues there.</>,
   });
   if (c.source === "discord") return [bot(c.id)];
   if (c.source === "tiktok") {

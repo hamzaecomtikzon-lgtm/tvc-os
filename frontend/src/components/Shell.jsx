@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../context/app.js";
 import { useHashTab } from "../hooks/useHashTab.js";
 import { auth } from "../services/auth.js";
-import { BRAND } from "../lib/brand.js";
+import { BRAND, BRAND_TEAM } from "../lib/brand.js";
 import { AUTOS, COMM_TABS, TABS } from "../lib/constants.js";
 import { BotAvatar, Ico, Pop, Skel, Toast } from "./ui.jsx";
 import { Logo } from "./site.jsx";
+import { ThemeSwitch, ThemeToggle } from "./ThemeSwitch.jsx";
 import CreatorDrawer from "./CreatorDrawer.jsx";
 import { unreadOutreach } from "./Inbox.jsx";
 import Dashboard from "../pages/Dashboard.jsx";
@@ -39,7 +40,7 @@ const NAV = [
   { label: "Creators", items: [["creator-search", "Creator search", "search"], ["onboarding", "Onboarding & DMs", "chat"]] },
   { label: "Community", items: [["approvals", "Approvals", "check"], ["automations", "Automations", "bolt"], ["ai-training", "AI Training", "chat"], ["content", "Content", "play"]] },
   { label: "Workspace", items: [["workspace", "Settings", "gear"], ["audit-logs", "Audit logs", "shield", (a) => a.isAdmin]] },
-  { label: "Platform", items: [["kreo-bot", "KREO bot", "server", (a) => a.conn.platformAdmin]] },
+  { label: "Platform", items: [["kreo-bot", `${BRAND} bot`, "server", (a) => a.conn.platformAdmin]] },
 ];
 const SECTION = Object.fromEntries(NAV.flatMap((s) => s.items.map(([k]) => [k, s.label])));
 SECTION["automation-builder"] = "Community";
@@ -55,7 +56,7 @@ const AP_TABS = { pending: "Waiting on you", flagged: "Flagged messages", posted
 const PAGE_HELP = {
   dashboard: "Your community at a glance: sales from your CRM, what’s waiting for approval, and what the bot will post next.",
   analytics: "Community analytics shows what creators do in your Discord. Overall (CRM) shows your whole TikTok Shop program. Use the date range at the top right.",
-  "creator-search": "Search three places from one bar: Discord (people in your server), KREO (creators who joined KREO) and TikTok (every creator on TikTok Shop, through Cruva). Ask in plain words (“skincare creators with 10k+ followers”), save anyone to a shortlist and message them: from your bot, through KREO, or as a TikTok Shop DM.",
+  "creator-search": `Search three places from one bar: Discord (people in your server), ${BRAND} (creators who joined ${BRAND}) and TikTok (every creator on TikTok Shop, through Cruva). Ask in plain words (“skincare creators with 10k+ followers”), save anyone to a shortlist and message them: from your bot, through ${BRAND}, or as a TikTok Shop DM.`,
   onboarding: "The welcome DM new members get, the questions it asks, and every DM conversation with creators. Unread replies are marked.",
   approvals: "Every post waits here (and in your moderators’ channel) until someone approves it. In Discord, react ✅ or reply “approved”. Flagged messages are chat messages the AI sent to your moderators: approve, edit or reject its suggested reply.",
   "ai-training": "Teach your AI community manager in plain language: how to behave, what it should know, and examples of good replies. Suggestions from moderators and from the AI’s own observations wait for an owner or admin. Use “Test the AI” to see what it would do with a message before anyone in Discord does.",
@@ -65,7 +66,7 @@ const PAGE_HELP = {
   content: "Content ideas and videos from your creators.",
   workspace: "Your workspace, bot, channels, CRM connection, team and plan.",
   "audit-logs": "Who did what and when, for owners and admins.",
-  "kreo-bot": "The platform’s official KREO bot: servers, invites, the creator database and test DMs.",
+  "kreo-bot": `The platform’s official ${BRAND} bot: servers, invites, the creator database and test DMs.`,
   pricing: "Plans for your brand: monthly or yearly, what each includes, and how to change plan. Your whole team shares the brand’s plan.",
 };
 
@@ -127,7 +128,7 @@ function Side({ tab, open, close, collapsed }) {
         {showPlan ? (
           <div className="trial">
             <b>{plan.effective.name} plan</b>
-            <span>{sub ? (sub.status === "past_due" ? "Payment failed: update your payment method" : sub.cancelAtPeriodEnd ? `Ends ${date(sub.periodEnd)}` : sub.status === "trialing" ? `Trial ends ${date(sub.periodEnd)}` : `Renews ${date(sub.periodEnd)}`) : plan.effective.source === "override" ? "Set by the KREO team" : "Upgrade for higher limits and more features."}</span>
+            <span>{sub ? (sub.status === "past_due" ? "Payment failed: update your payment method" : sub.cancelAtPeriodEnd ? `Ends ${date(sub.periodEnd)}` : sub.status === "trialing" ? `Trial ends ${date(sub.periodEnd)}` : `Renews ${date(sub.periodEnd)}`) : plan.effective.source === "override" ? `Set by the ${BRAND_TEAM}` : "Upgrade for higher limits and more features."}</span>
             <button className="btn sm subtle" type="button" onClick={() => (sub || plan.effective.source === "override" ? go("workspace", { set: "billing" }) : go("pricing"))}>{sub || plan.effective.source === "override" ? "Billing" : "See plans"}</button>
           </div>
         ) : (
@@ -194,7 +195,7 @@ function QuickFind({ onClose }) {
     const t = q.trim().toLowerCase();
     const pages = NAV.flatMap((s) => s.items.filter(([, , , show]) => !show || show(app)).map(([k, label, icon]) => ({ key: k, label, icon, hint: s.label || "", run: () => go(k) })));
     const settings = Object.entries(SETTINGS_TABS).map(([set, label]) => ({ key: "set-" + set, label: label, icon: "gear", hint: "Settings", run: () => go("workspace", { set }) }));
-    const kreoTabs = app.conn.platformAdmin ? Object.entries(KB_LABELS).filter(([k]) => k !== "overview").map(([kb, label]) => ({ key: "kb-" + kb, label, icon: "server", hint: "KREO bot", run: () => go("kreo-bot", { kb }) })) : [];
+    const kreoTabs = app.conn.platformAdmin ? Object.entries(KB_LABELS).filter(([k]) => k !== "overview").map(([kb, label]) => ({ key: "kb-" + kb, label, icon: "server", hint: `${BRAND} bot`, run: () => go("kreo-bot", { kb }) })) : [];
     const all = [...pages, ...settings, ...kreoTabs].filter((x) => !t || x.label.toLowerCase().includes(t) || x.hint.toLowerCase().includes(t));
     const finds = q.trim() ? [
       { key: "find-cs", label: `Find creators: “${q.trim()}”`, icon: "spark", hint: "Creator search (AI)", run: () => go("creator-search", { csq: q.trim() }) },
@@ -268,6 +269,7 @@ function Topbar({ tab, onSide, collapsed, onFind }) {
       <Crumbs tab={tab} />
       <div className="r">
         <button className="qf-btn" type="button" onClick={onFind} aria-label="Quick find" title={`Quick find  ${MOD}+K`}><Ico name="search" /><span>Find</span><kbd>{MOD} K</kbd></button>
+        <ThemeToggle />
         <HelpMenu tab={tab} onFind={onFind} onToggleSide={onSide} />
         <Pop button={(toggle) => (
           <button className="iconbtn" type="button" aria-label="Notifications" aria-haspopup="true" title="Notifications" onClick={toggle}><Ico name="bell" />{count > 0 && <i className="badge-dot" />}</button>
@@ -292,6 +294,7 @@ function Topbar({ tab, onSide, collapsed, onFind }) {
               ))}
               <a className="pi" href="#home" onClick={close}><Ico name="home" />{BRAND} home page</a>
               <button className="pi" type="button" onClick={signOut}><Ico name="logout" />Sign out</button>
+              <div className="ts-row"><span>Theme</span><ThemeSwitch /></div>
             </>
           )}
         </Pop>

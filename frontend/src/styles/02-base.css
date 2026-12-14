@@ -38,8 +38,8 @@
 /* Logo */
 .logo { display: inline-flex; align-items: center; gap: 9px; color: var(--color-heading); text-decoration: none; }
 .logo:hover { text-decoration: none; }
-.logo svg { width: 30px; height: 30px; flex: none; }
-.logo b { font-family: var(--font-display); font-weight: 700; font-size: 23px; letter-spacing: -0.035em; line-height: 1; }
+.logo .brand-wm { height: 22px; width: auto; flex: none; display: block; }
+.logo .brand-mk { display: none; width: 26px; height: 26px; flex: none; }
 
 /* Discord preview */
 .dc { background: var(--color-discord-bg); color: var(--color-discord-text); border-radius: var(--radius-card); padding: 16px; font-size: var(--text-caption); line-height: 1.5; min-width: 0; }

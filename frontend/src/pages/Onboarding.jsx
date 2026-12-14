@@ -1,3 +1,4 @@
+import { BRAND } from "../lib/brand.js";
 import { useState } from "react";
 import { useApp } from "../context/app.js";
 import { useCommunity } from "../hooks/useCommunity.js";
@@ -14,7 +15,7 @@ export default function Onboarding() {
   const on = cfg.dmNew !== false;
   return (
     <>
-      <PageHead title="Onboarding & DMs" desc="Every creator conversation in one inbox: Discord DMs with your bot, creators you reached through KREO, and TikTok Shop DMs (through Euka or Cruva).">
+      <PageHead title="Onboarding & DMs" desc={`Every creator conversation in one inbox: Discord DMs with your bot, creators you reached through ${BRAND}, and TikTok Shop DMs (through Euka or Cruva).`}>
         <span className="pill line">{on ? "DMs on" : "DMs paused"}</span>
         <Sw checked={on} disabled={!isAdmin} label="DM new members" onChange={async (v) => { if (await saveCfg({ ...cfg, dmNew: v }, { sync: false })) toast(v ? "New members get the welcome DM" : "Welcome DMs paused"); }} />
       </PageHead>

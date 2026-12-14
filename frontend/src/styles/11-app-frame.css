@@ -23,7 +23,8 @@
 @media (min-width: 901px) {
   .app.collapsed { grid-template-columns: 72px minmax(0, 1fr); }
   .app.collapsed .side { padding: 16px 10px; align-items: center; overflow-x: hidden; }
-  .app.collapsed .logo b, .app.collapsed .side .ws-txt, .app.collapsed .side .navtxt, .app.collapsed .side .trial { display: none; }
+  .app.collapsed .logo .brand-wm, .app.collapsed .side .ws-txt, .app.collapsed .side .navtxt, .app.collapsed .side .trial { display: none; }
+  .app.collapsed .logo .brand-mk { display: block; }
   .app.collapsed .side .ws { width: 48px; justify-content: center; padding: 6px; }
   .app.collapsed .side nav { width: 100%; }
   .app.collapsed .side .navlabel { font-size: 0; padding: 6px 0 4px; }

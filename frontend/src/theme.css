@@ -1,0 +1,180 @@
+/* ===== circl theme: every colour token, light and dark =====
+   The one place colours live. The public site (.site), the setup overlay and the signed-in app (.kreo)
+   all read these from :root. lib/theme.js puts data-theme="light" | "dark" on <html> (index.html does it
+   before first paint, so there is no flash). Components use the tokens, never literals.
+   Not themed on purpose: Discord previews (they mirror what Discord shows), platform marks (Discord,
+   TikTok), and workspace card / role colours that customers choose. */
+
+:root {
+  color-scheme: light;
+
+  /* brand: the exact purple of the circl logo, used by the logo and favicon */
+  --color-brand: #5865f2;
+  --color-logo-ink: #121214;
+
+  /* neutrals */
+  --color-background: #f7f8fc;          /* app canvas */
+  --color-page: #ffffff;                /* public pages */
+  --color-surface: #ffffff;             /* cards, menus, dialogs */
+  --color-surface-subtle: #f2f3f8;      /* hover rows, wells */
+  --color-well: #eceef4;                /* segmented tracks, quiet pills */
+  --color-fill: #e6e8ef;
+  --color-glass: rgba(255, 255, 255, 0.92); /* sticky bars over scrolling content */
+  --color-text: #2a2b33;
+  --color-heading: #131316;
+  --color-text-muted: #5f6c82;
+  --color-text-subtle: #8b93a7;
+  --color-border: #e2e4ec;
+  --color-border-strong: #cdd1dd;
+
+  /* primary: a touch deeper than the logo purple so text and white-on-purple pass WCAG AA */
+  --color-primary: #4f5be8;
+  --color-primary-hover: #4350d6;
+  --color-primary-foreground: #ffffff;
+  --color-primary-tint: rgba(79, 91, 232, 0.1);
+  --color-primary-text: #3f4bd0;
+
+  /* neutral emphasis (secondary buttons, pills) */
+  --color-accent: #3f4150;
+  --color-accent-tint: #eef0f5;
+  --color-accent-tint-hover: #e4e7ef;
+
+  /* status colours keep their meaning in both themes */
+  --color-success: #16a34a;
+  --color-success-text: #15803d;
+  --color-success-tint: rgba(22, 163, 74, 0.12);
+  --color-danger: #e5484d;
+  --color-danger-text: #b42318;
+  --color-danger-tint: rgba(229, 72, 77, 0.1);
+  --color-warning: #d97706;
+  --color-warning-text: #92400e;
+  --color-warning-tint: #fff7e6;
+  --color-warning-border: #f3e2a6;
+  --color-info: #2563eb;
+  --color-info-text: #1d4ed8;
+  --color-info-tint: rgba(37, 99, 235, 0.1);
+
+  --color-surface-inverse: #131316;
+  --color-surface-inverse-foreground: #ffffff;
+  --color-surface-inverse-muted: #a1a1b0;
+  --color-overlay: rgba(15, 16, 20, 0.32);
+  --color-chart-1: var(--color-primary);
+  --color-chart-2: #b9bdcb;
+  --color-chart-3: #d8dbe4;
+  --color-cursor-fill: #000000;
+  --color-cursor-edge: #ffffff;
+  --color-scrollbar: #c9cdd8;
+  --rail-hover: var(--color-surface-subtle);
+
+  /* named avatars take their own colour */
+  --av-1-bg: #eceefe; --av-1-fg: #3f4bd0;
+  --av-2-bg: #e3f0ff; --av-2-fg: #1f5fbf;
+  --av-3-bg: #e2f6ea; --av-3-fg: #1d7a44;
+  --av-4-bg: #fff1dc; --av-4-fg: #a15c07;
+  --av-5-bg: #fde7ef; --av-5-fg: #a62458;
+  --av-6-bg: #e0f5f5; --av-6-fg: #11706f;
+
+  /* Discord previews keep Discord's own dark look in both themes, so they match what will post */
+  --color-discord-bg: #313338;
+  --color-discord-side: #2b2d31;
+  --color-discord-rail: #1e1f22;
+  --color-discord-hover: #3a3c42;
+  --color-discord-text: #dbdee1;
+  --color-discord-muted: #949ba4;
+  --color-discord-head: #f2f3f5;
+  --color-discord-mention: #c9cdfb;
+  --color-discord-mention-bg: rgba(88, 101, 242, 0.3);
+  --color-discord-tag: #5865f2;
+
+  /* shadows */
+  --shadow-ring: 0 0 0 1px rgba(19, 19, 22, 0.06);
+  --shadow-card: 0 0 0 1px rgba(19, 19, 22, 0.06), 0 1px 2px rgba(19, 19, 22, 0.04);
+  --shadow-window: 0 0 0 1px rgba(19, 19, 22, 0.06), 0 4px 16px rgba(19, 19, 22, 0.05);
+  --shadow-lift: 0 0 0 1px rgba(19, 19, 22, 0.05), 0 12px 28px -6px rgba(40, 44, 90, 0.2), 0 6px 12px -6px rgba(0, 0, 0, 0.12);
+  --shadow-float: 0 0 0 1px rgba(19, 19, 22, 0.08), 0 4px 16px rgba(19, 19, 22, 0.08), 0 12px 32px rgba(19, 19, 22, 0.07);
+  --shadow-hero: 0 0 0 1px rgba(19, 19, 22, 0.06), 0 30px 60px -12px rgba(40, 44, 90, 0.22), 0 18px 36px -18px rgba(0, 0, 0, 0.28);
+  --shadow-satellite: 0 0 0 1px rgba(19, 19, 22, 0.04), 0 14px 32px -8px rgba(40, 44, 90, 0.26), 0 4px 10px -4px rgba(0, 0, 0, 0.14);
+  --shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 0 1px rgba(63, 75, 208, 0.6), 0 2px 3px rgba(79, 91, 232, 0.14), 0 6px 14px -5px rgba(79, 91, 232, 0.45);
+  --shadow-thumb: 0 0 0 1px rgba(19, 19, 22, 0.04), 0 1px 3px rgba(19, 19, 22, 0.12);
+  --shadow-sheet: 0 18px 50px -8px rgba(40, 44, 90, 0.16), 0 2px 8px rgba(40, 44, 90, 0.06); /* public-site and setup dialogs */
+  --shadow-dialog: var(--shadow-sheet);
+  --shadow-2xl: var(--shadow-float);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-brand: #5865f2;
+  --color-logo-ink: #f6f5f1;
+
+  --color-background: #0e0f13;          /* the dark logo's background */
+  --color-page: #0e0f13;
+  --color-surface: #17181e;
+  --color-surface-subtle: #1e1f26;
+  --color-well: #24252d;
+  --color-fill: #2a2b34;
+  --color-glass: rgba(14, 15, 19, 0.86);
+  --color-text: #d9dae3;
+  --color-heading: #f8f9fc;
+  --color-text-muted: #a1a1b0;
+  --color-text-subtle: #868797;
+  --color-border: #2b2b35;
+  --color-border-strong: #3a3a47;
+
+  /* lighter purple reads on dark surfaces; fills carry near-black text (white would fall below 3:1) */
+  --color-primary: #848cff;
+  --color-primary-hover: #9ba2ff;
+  --color-primary-foreground: #0e0f13;
+  --color-primary-tint: rgba(132, 140, 255, 0.16);
+  --color-primary-text: #a7adff;
+
+  --color-accent: #c9cad6;
+  --color-accent-tint: #23242c;
+  --color-accent-tint-hover: #2c2d37;
+
+  --color-success: #2fbf71;
+  --color-success-text: #4ade80;
+  --color-success-tint: rgba(47, 191, 113, 0.15);
+  --color-danger: #f0545a;
+  --color-danger-text: #ff8a8f;
+  --color-danger-tint: rgba(240, 84, 90, 0.15);
+  --color-warning: #f5a524;
+  --color-warning-text: #f5d9a6;
+  --color-warning-tint: #2e2410;
+  --color-warning-border: #4a3a17;
+  --color-info: #60a5fa;
+  --color-info-text: #93c5fd;
+  --color-info-tint: rgba(96, 165, 250, 0.15);
+
+  --color-surface-inverse: #f8f9fc;
+  --color-surface-inverse-foreground: #131316;
+  --color-surface-inverse-muted: #5f6c82;
+  --color-overlay: rgba(0, 0, 0, 0.6);
+  --color-chart-2: #4a4c5c;
+  --color-chart-3: #34353f;
+  --color-cursor-fill: #ffffff;
+  --color-cursor-edge: #0e0f13;
+  --color-scrollbar: #3a3a47;
+
+  --av-1-bg: rgba(132, 140, 255, 0.18); --av-1-fg: #b4b9ff;
+  --av-2-bg: rgba(96, 165, 250, 0.16); --av-2-fg: #93c5fd;
+  --av-3-bg: rgba(47, 191, 113, 0.16); --av-3-fg: #6ee7a0;
+  --av-4-bg: rgba(245, 165, 36, 0.16); --av-4-fg: #fcd17a;
+  --av-5-bg: rgba(240, 84, 140, 0.16); --av-5-fg: #f9a8c9;
+  --av-6-bg: rgba(45, 212, 191, 0.15); --av-6-fg: #7ee6d8;
+
+  --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-window: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 4px 16px rgba(0, 0, 0, 0.4);
+  --shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 28px -6px rgba(0, 0, 0, 0.6), 0 6px 12px -6px rgba(0, 0, 0, 0.5);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-hero: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 30px 60px -12px rgba(0, 0, 0, 0.65), 0 18px 36px -18px rgba(0, 0, 0, 0.6);
+  --shadow-satellite: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 14px 32px -8px rgba(0, 0, 0, 0.6), 0 4px 10px -4px rgba(0, 0, 0, 0.5);
+  --shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 0 0 1px rgba(132, 140, 255, 0.7), 0 6px 14px -5px rgba(132, 140, 255, 0.35);
+  --shadow-thumb: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 50px -8px rgba(0, 0, 0, 0.7);
+}
+
+/* Theme-wide details */
+html { background: var(--color-background); }
+* { scrollbar-color: var(--color-scrollbar) transparent; }

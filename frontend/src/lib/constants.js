@@ -1,3 +1,4 @@
+import { BRAND } from "../lib/brand.js";
 export const DEFAULT_BOT = "Community bot";
 
 /** App pages by URL hash. */
@@ -13,7 +14,7 @@ export const TABS = {
   workspace: "Settings",
   "audit-logs": "Audit logs",
   "ai-training": "AI Training",
-  "kreo-bot": "KREO bot",
+  "kreo-bot": `${BRAND} bot`,
   "creator-search": "Creator search",
   pricing: "Plans & pricing",
 };

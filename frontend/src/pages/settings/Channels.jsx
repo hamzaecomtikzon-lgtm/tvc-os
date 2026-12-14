@@ -3,6 +3,7 @@ import { useApp } from "../../context/app.js";
 import { AUTOS } from "../../lib/constants.js";
 import { SLOTS, autoMatch, baseName } from "../../lib/setup.js";
 import { ChanSelect, Ico } from "../../components/ui.jsx";
+import { BRAND } from "../../lib/brand.js";
 
 export function Channels() {
   const { ws, guild, channels, autos, cfg, saveWs, saveCfg, saveAutos, toast, isAdmin } = useApp();
@@ -42,7 +43,7 @@ export function Channels() {
             const by = SLOTS.filter((s) => current(s.key) === c.id).map((s) => s.name);
             return (
               <tr key={c.id} style={{ cursor: "default" }}>
-                <td><b style={{ color: "var(--color-heading)", fontWeight: 500 }}>#{c.name}</b>{fresh.has(baseName(c.name)) && <> <span className="pill">Created by Kreo</span></>}{c.canPost === false && <> <span className="pill rose">Bot can’t post</span></>}</td>
+                <td><b style={{ color: "var(--color-heading)", fontWeight: 500 }}>#{c.name}</b>{fresh.has(baseName(c.name)) && <> <span className="pill">Created by {BRAND}</span></>}{c.canPost === false && <> <span className="pill rose">Bot can’t post</span></>}</td>
                 <td className="muted">{c.category || "No category"}</td>
                 <td>{by.length ? by.map((x) => <span key={x} className="pill line" style={{ marginRight: 4 }}>{x}</span>) : <span className="muted">—</span>}</td>
               </tr>

@@ -1,35 +1,11 @@
-/* ===== TVC Creator OS design system =====
-   White surfaces, rose primary, indigo accent, hairline borders, no shadows except floating things. */
+/* ===== Base layer: fonts, radii and short aliases. Colours come from theme.css (light and dark). ===== */
 :root {
-  color-scheme: light;
-  --color-background: #ffffff;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f8f6fa;
-  --color-text: #2e2836;
-  --color-heading: #1f1a24;
-  --color-text-muted: #6e6678;
-  --color-text-subtle: #8c8496;
-  --color-border: #ece7f0;
-  --color-primary: #b8336a;
-  --color-primary-hover: #a32c5d;
-  --color-primary-tint: #fbeff4;
-  --color-accent: #4c3481;
-  --color-accent-tint: #f4eefa;
-  --color-success: #2f7a4f;
-  --color-success-tint: #e3f2e8;
-  --color-danger: #b3364f;
-  --color-danger-tint: #fbe4e8;
-  --color-warning: #e0a23a;
-  --color-surface-inverse: #1f1a24;
-  --rail-hover: #f6f3f9;
-
   --font-display: "Montserrat", "Arial Black", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-control: 10px;
   --radius-card: 14px;
-  --shadow-float: 0 6px 20px rgba(76, 52, 129, 0.07), 0 2px 6px rgba(76, 52, 129, 0.05);
 
   /* short aliases */
   --bg: var(--color-background);
@@ -48,7 +24,7 @@
   --down-bg: var(--color-danger-tint);
   --s1: var(--color-primary);
   --s2: var(--color-accent);
-  --grad: linear-gradient(90deg, #ce4272, #4c3481);
+  --grad: linear-gradient(90deg, var(--color-brand), var(--color-primary));
 }
 
 * { box-sizing: border-box; }
