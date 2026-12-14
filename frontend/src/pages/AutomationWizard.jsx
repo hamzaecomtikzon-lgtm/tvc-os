@@ -1,6 +1,6 @@
 /*
  * Create a custom automation, step by step. Page 1 of 6: pick the automation type.
- * Only General Chat has a setup journey for now; the later steps are built and reviewed one at a time.
+ * General Chat and Viral Hooks have setup journeys (Viral Hooks: pages/viral); the others come later.
  * The choice is kept in the app's view state (view.wz) so the next page can pick it up.
  */
 import { useEffect, useState } from "react";
@@ -14,9 +14,12 @@ import FlaggingStep from "./wizard/FlaggingStep.jsx";
 import ReviewStep, { loadDraft } from "./wizard/ReviewStep.jsx";
 import { draftFromLive } from "./wizard/sopRules.js";
 import { db } from "../services/db.js";
+import ViralWizard from "./viral/ViralWizard.jsx";
+import { VhSteps } from "./viral/shared.jsx";
 
 const TYPES = [
   { key: "general_chat", icon: "chat", title: "General Chat", desc: "An AI community manager that answers creators in your general chat.", ready: true },
+  { key: "viral_research", icon: "flame", title: "Viral Hooks", desc: "Discover winning content trends and generate product-specific viral hooks using Social Intelligence.", ready: true },
   { key: "onboarding", icon: "wave", title: "Creator Onboarding", desc: "Welcome new creators and walk them through their first steps." },
   { key: "content_alerts", icon: "bell", title: "Content Alerts", desc: "Post alerts when creators publish new content." },
   { key: "leaderboard", icon: "trophy", title: "Leaderboard Update", desc: "Share a regular leaderboard of your top creators." },
@@ -32,6 +35,21 @@ const DOES = [
   ["shield", "Respects your human moderators."],
   ["flame", "Flags risky or tricky questions for a moderator."],
   ["spark", "Learns from approved moderator feedback."],
+];
+
+const VIRAL_DOES = [
+  ["search", "Researches thousands of TikTok Shop videos for each of your products."],
+  ["blocks", "Uses your product, its ingredients, USPs, similar and competitor products."],
+  ["chart", "Finds what winning videos share: angles, hooks, hashtags, length, posting times."],
+  ["spark", "Writes original hooks and video structures for your product."],
+  ["eyeOff", "Never shows creator handles or TikTok links."],
+  ["shield", "A moderator approves each Discord report before it’s posted."],
+];
+
+const VIRAL_HOW = [
+  ["blocks", "Pick products", "From your CRM catalogue, or add one by hand."],
+  ["edit", "Approve keywords", "Review what each product is and what to research."],
+  ["search", "Research and preview", "See the results and the report before deploying."],
 ];
 
 const HOW = [
@@ -59,11 +77,15 @@ export default function AutomationWizard() {
   const step = wz?.step || 1;
   // A live General Chat keeps running while this draft is set up; only Save & deploy may change it.
   const liveChat = !!autos?.general_chat?.enabled;
+  // Viral Hooks has its own six-step setup and dashboard.
+  if (wz?.type === "viral_research" && step >= 2) return <ViralWizard />;
+  const viral = type === "viral_research";
 
   // The one shared draft every later page extends (channel, modChannel, persona, sop, rules, flagging…).
   // It lives in this tab's memory only: nothing is saved or switched on from the wizard until Save & deploy.
   const next = () => {
     if (!chosen?.ready || !isAdmin || !gid) return;
+    if (type === "viral_research") return setView({ wz: { gid, flow: 2, type, step: 2 } });
     // Editing a deployed General Chat starts from what is live (rules, channels, persona, flagging), never from blank.
     const live = type === "general_chat" && !wz?.rules ? draftFromLive(db.get("automations/" + gid)?.items?.general_chat) : null;
     setView({ wz: { ...wz, ...live, gid, flow: 2, type, step: 2, replacesLive: liveChat } });
@@ -92,7 +114,7 @@ export default function AutomationWizard() {
         <button className="btn ghost" type="button" disabled={!isAdmin} onClick={() => go("automation-builder", { cb: null })}><Ico name="edit" />Describe it in your own words instead</button>
       </PageHead>
 
-      <WizardSteps current={1} />
+      {viral ? <VhSteps current={1} /> : <WizardSteps current={1} />}
 
       <div className="wz-main">
         <div className="wz-left">
@@ -113,7 +135,7 @@ export default function AutomationWizard() {
 
           <div className="sec-t" style={{ marginTop: 22 }}>How this setup works</div>
           <div className="wz-how">
-            {HOW.map(([icon, title, text], i) => (
+            {(viral ? VIRAL_HOW : HOW).map(([icon, title, text], i) => (
               <div key={title} className="wz-how-i">
                 <span className="wz-n">{i + 1}</span>
                 <div><b><Ico name={icon} />{title}</b><span>{text}</span></div>
@@ -130,17 +152,17 @@ export default function AutomationWizard() {
           <div className="sec-t">What this automation will do</div>
           {chosen.ready ? (
             <ul className="wz-does">
-              {DOES.map(([icon, text]) => <li key={text}><Ico name={icon} /><span>{text}</span></li>)}
+              {(viral ? VIRAL_DOES : DOES).map(([icon, text]) => <li key={text}><Ico name={icon} /><span>{text}</span></li>)}
             </ul>
           ) : (
             <p className="muted wz-soon">{chosen.title} will get its own step-by-step setup soon. For now, set it up from the Automations page or describe it in your own words.</p>
           )}
           <div className="wz-acts">
             {liveChat && chosen.key === "general_chat" && <p className="muted wz-hint">Your live General Chat keeps running while you set this up, starting from its current rules and settings. It only changes when you Save &amp; deploy.</p>}
-            <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin || !gid} title={!gid ? "Connect your Discord server first" : !isAdmin ? "Only owners and admins can set up automations" : ""} onClick={next}>Continue to Channel<Ico name="arrow" /></button>
+            <button className="btn primary" type="button" disabled={!chosen.ready || !isAdmin || !gid} title={!gid ? "Connect your Discord server first" : !isAdmin ? "Only owners and admins can set up automations" : ""} onClick={next}>{viral ? "Continue to Select products" : "Continue to Channel"}<Ico name="arrow" /></button>
             <button className="btn" type="button" onClick={() => go("automations", { wz: null })}>Cancel</button>
           </div>
-          {!chosen.ready && <p className="muted wz-hint">Select General Chat to continue.</p>}
+          {!chosen.ready && <p className="muted wz-hint">Select an available automation to continue.</p>}
         </aside>
       </div>
     </div></>

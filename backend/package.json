@@ -15,7 +15,8 @@
     "test:preview": "node --disable-warning=ExperimentalWarning scripts/test-preview.js",
     "test:bots": "node --disable-warning=ExperimentalWarning scripts/test-bots.js",
     "test:reacher": "node --disable-warning=ExperimentalWarning scripts/test-reacher.js",
-    "test:identity": "node --disable-warning=ExperimentalWarning scripts/test-bot-identity.js"
+    "test:identity": "node --disable-warning=ExperimentalWarning scripts/test-bot-identity.js",
+    "test:viral": "node --disable-warning=ExperimentalWarning scripts/test-viral.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

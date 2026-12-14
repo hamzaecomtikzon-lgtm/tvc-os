@@ -7,6 +7,7 @@ import { SamplesFields } from "../components/SamplesFields.jsx";
 import { ChatFields } from "../components/ChatFields.jsx";
 import { ChanSelect, Drawer, Ico, PageHead, Sw } from "../components/ui.jsx";
 import { BRAND } from "../lib/brand.js";
+import ViralCard from "./viral/ViralCard.jsx";
 
 export function DayChips({ value, onChange }) {
   return (
@@ -81,6 +82,7 @@ export default function Automations() {
             </article>
           );
         })}
+        <ViralCard />
         {customs.map((c) => (
           <article key={c.id} className={"auto" + (c.on ? "" : " off")}>
             <div className="t">

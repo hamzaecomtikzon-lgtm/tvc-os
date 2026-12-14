@@ -10,6 +10,8 @@ import { chatDb } from "./chat/db.js";
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 // The general chat manager makes many small calls; a faster model can be set just for it.
 const CHAT_MODEL = process.env.ANTHROPIC_CHAT_MODEL || MODEL;
+// Viral Hooks research can run on its own model (e.g. a cheaper one) without changing the others.
+const RESEARCH_MODEL = process.env.ANTHROPIC_RESEARCH_MODEL || MODEL;
 let client = null;
 /** Every model call goes through here so the brand's monthly AI usage is counted (never blocks). */
 const create = (args) => {
@@ -80,6 +82,28 @@ export const ai = {
    * The prompts and the answer's shape come from chat/prompt.js, which also checks the answer.
    * Returns the parsed object, or null when the model declined.
    */
+  /**
+   * A structured answer for Viral Hooks research (research/analyze.js): `{ data, usage }`, where `data` follows
+   * `schema` (null when the model declined) and `usage` is the call's token counts, so each research stage can
+   * report and budget its own consumption. Counted like every other call.
+   */
+  async structured({ system, user, schema, purpose, ns = null, maxTokens = 3000, effort = "low", model = RESEARCH_MODEL }) {
+    client ||= new Anthropic();
+    const res = await create({
+      model,
+      max_tokens: maxTokens,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort, format: { type: "json_schema", schema } },
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: user }],
+    });
+    chatDb.addUsage(ns || currentWorkspace(), purpose, res.usage);
+    if (res.stop_reason === "refusal") return { data: null, usage: res.usage };
+    if (res.stop_reason === "max_tokens") throw new Error("The AI answer was cut off.");
+    return { data: JSON.parse(res.content.filter((b) => b.type === "text").map((b) => b.text).join("")), usage: res.usage };
+  },
+
   async chatDecision({ system, user, schema, purpose = "decision", ns = null, model = CHAT_MODEL, effort = "low" }) {
     client ||= new Anthropic();
     const res = await create({

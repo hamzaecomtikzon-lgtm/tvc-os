@@ -41,6 +41,7 @@ import { searchRoute } from "./search.js";
 import { isSourcePath, sourcesRoute, startEukaSync } from "./sources.js";
 import { eukaRoute } from "./euka.js";
 import { inboxRoute } from "./inbox.js";
+import { startViralHooks, viralRoute } from "./research/index.js";
 import { fail, readJson, send } from "./routes/http.js";
 import { publicRoute } from "./routes/public.js";
 import { settingsRoute } from "./routes/settings.js";
@@ -89,6 +90,11 @@ async function route(req, res) {
   if (p === "/api/euka" || p.startsWith("/api/euka/")) return send(res, 200, await eukaRoute({ p, m, user, readJson: () => readJson(req) }));
   // The brand's own Discord bot (instead of the shared one): connect with its token, check it, disconnect.
   // The inbox: Discord messages from the brand's own bot only, mark KREO and TikTok conversations read (see inbox.js).
+  // Viral Hooks: Social Intelligence research, results and reports (research/routes.js).
+  if (p === "/api/viral" || p.startsWith("/api/viral/")) {
+    const out = await viralRoute({ p, m, user, url, readJson: () => readJson(req), res });
+    return res.headersSent ? undefined : send(res, 200, out);
+  }
   if (p.startsWith("/api/inbox/")) return send(res, 200, await inboxRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p.startsWith("/api/admin/bots")) return send(res, 200, await adminBotRoute({ p, m, user, readJson: () => readJson(req) }));
   if (p === "/api/bot") return send(res, 200, await botRoute({ m, user, readJson: () => readJson(req) }));
@@ -156,6 +162,8 @@ startCreatorRefresh();
 startEukaSync();
 // Billing: re-read subscriptions from the payment provider now and then (does nothing without one).
 startBillingReconcile();
+// Viral Hooks: continue interrupted research and run its delivery schedule.
+startViralHooks();
 // Each customer bot has its own live connection, restored from the database.
 startBrandBots(onEvent);
 // Bring each workspace's channels and member list up to date.
