@@ -9,6 +9,7 @@ import { fmtTime, initials } from "../../lib/format.js";
 import { Ico } from "../ui.jsx";
 import { CHANNELS, ORDER, PHONE_RE, STATUS, keyOk, ChannelBadge } from "./shared.jsx";
 import { BRAND } from "../../lib/brand.js";
+import { creatorName, hideHandles } from "../../lib/identity.js";
 
 /** Where a person can be reached on each channel, for starting a conversation there. */
 function reach(p, members) {
@@ -16,7 +17,7 @@ function reach(p, members) {
   return {
     discord: member ? { ok: true } : { ok: false, why: "Not in your Discord server. Discord only lets your bot DM people who share a server with it." },
     // A KREO creator is answered from the brand's own bot, which needs them in the brand's server.
-    kreo: member ? { ok: true } : { ok: false, why: `${p.name} isn’t in your Discord server yet. Discord only lets your bot DM people who share a server with it, and the inbox never sends from the ${BRAND} bot. Once they join with the invite ${BRAND} sent, reply here from your bot.` },
+    kreo: member ? { ok: true } : { ok: false, why: `${creatorName(p)} isn’t in your Discord server yet. Discord only lets your bot DM people who share a server with it, and the inbox never sends from the ${BRAND} bot. Once they join with the invite ${BRAND} sent, reply here from your bot.` },
     tiktok: p.tiktok ? { ok: true } : { ok: false, why: "No TikTok handle linked yet. Link one in the details panel (Discord) to message them on TikTok." },
   };
 }
@@ -81,7 +82,7 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
         await api("POST", `/creator-search/tiktok/${p.tiktok}/reply`, { text: v });
       } else {
         const res = await api("POST", `/creator-search/tiktok/${p.tiktok}/message`, { text: v, name: p.name, avatar: p.avatar });
-        if (!res.ok) throw new Error(res.result);
+        if (!res.ok) throw new Error(hideHandles(res.result, { [p.tiktok]: creatorName(p) }));
       }
       setText("");
       toast(`Sent from ${from}`);
@@ -104,15 +105,15 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
     const m = String(s).match(PHONE_RE);
     return m ? <>{s.slice(0, m.index)}<mark>{m[1]}</mark>{s.slice(m.index + m[1].length)}</> : s;
   };
-  const sub = [p.user && "@" + p.user, p.tiktok && "TikTok @" + p.tiktok].filter(Boolean).join(" · ");
+  const sub = [p.user && "On Discord", p.tiktok && "TikTok linked"].filter(Boolean).join(" · ");
   const disabled = mode === "reply" && !!blocked;
 
   return (
     <section className="ux-thread">
       <header className="ux-th">
         <button className="iconbtn ux-back" type="button" aria-label="Back to conversations" onClick={onBack}><Ico name="back" /></button>
-        <span className="ux-av">{p.avatar ? <img src={p.avatar} alt="" /> : initials(p.name)}</span>
-        <div className="ux-who"><b>{p.name}</b>{sub && <span>{sub}</span>}</div>
+        <span className="ux-av">{p.avatar ? <img src={p.avatar} alt="" /> : initials(creatorName(p))}</span>
+        <div className="ux-who"><b>{creatorName(p)}</b>{sub && <span>{sub}</span>}</div>
         <div className="ux-acts">
           {ch === "discord" && t?.status === "needs" && <button className="btn sm ghost" type="button" disabled={!canEdit || !!busy} onClick={() => act("dm_status", { status: "done" }, "Marked as resolved")}><Ico name="check" />Resolve</button>}
           {ch === "discord" && t?.status === "done" && t.msgs?.some((m) => m.from === "c") && <button className="btn sm ghost" type="button" disabled={!canEdit || !!busy} onClick={() => act("dm_status", { status: "needs" }, "Reopened")}>Reopen</button>}
@@ -138,7 +139,7 @@ function Thread({ p, ch, conv, onChannel, onBack, tiktokOff, ownBot }) {
         ))}
         {conv?.error && <div className="ux-err"><Ico name="x" />{conv.error}</div>}
         {!conv && !items.length && (
-          <div className="ux-start"><ChannelBadge ch={ch} /><b>No {CHANNELS[ch].name} conversation with {p.name} yet</b>
+          <div className="ux-start"><ChannelBadge ch={ch} /><b>No {CHANNELS[ch].name} conversation with {creatorName(p)} yet</b>
             <span>{blocked || (ch === "discord" ? `Your first message goes from ${ownBot.name}. Replies land here.` : ch === "kreo" ? `They’re in your server: your reply goes as a Discord DM from ${ownBot.name}.` : `It goes as a TikTok Shop DM from ${from}.`)}</span></div>
         )}
       </div>

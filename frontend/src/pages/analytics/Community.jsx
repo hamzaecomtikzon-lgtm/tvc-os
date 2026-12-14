@@ -8,6 +8,7 @@ import { fmtDate, fmtSecs, initials, int, pct } from "../../lib/format.js";
 import { Chg, Empty, Ico, KBox, LineChart } from "../../components/ui.jsx";
 import { micro } from "./shared.js";
 import { Creators } from "./Creators.jsx";
+import { creatorName } from "../../lib/identity.js";
 
 const STAT_COLS = [["m", "Messages"], ["rr", "Reactions received"], ["pr", "Replies received"], ["ad", "Active days"], ["rg", "Reactions given"], ["v", "Voice minutes"]];
 
@@ -38,7 +39,7 @@ function MemberRow({ u, i, m, value }) {
   return (
     <div className="lrow">
       <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="rk">{i + 1}</span><span className={"cav" + (i === 0 ? " r" : "")}>{initials(u.name)}</span></span>
-      <div style={{ minWidth: 0 }}><b>{u.name}</b><span className="sub">{m?.tiktok ? "@" + m.tiktok : "Not linked"}</span></div>
+      <div style={{ minWidth: 0 }}><b>{u.name}</b><span className="sub">{m?.tiktok ? "TikTok linked" : "Not linked"}</span></div>
       <span className="num">{value}</span>
     </div>
   );
@@ -84,8 +85,8 @@ function Overview({ C }) {
               <thead><tr><th>Discord member</th><th>TikTok</th><th>Joined</th><th>First 7 days</th></tr></thead>
               <tbody>{M.joiners.map((m) => (
                 <tr key={m.id} onClick={() => openCreator(m.tiktok ? "c:" + m.tiktok : "m:" + m.id)}>
-                  <td><div className="who"><span className="cav">{initials(m.name)}</span><div><b>@{m.user}</b><span>{m.name}</span></div></div></td>
-                  <td>{m.linked ? <span className="pill good">@{m.tiktok}</span> : <span className="pill line">Not linked</span>}</td>
+                  <td><div className="who"><span className="cav">{initials(m.name)}</span><div><b>{creatorName(m, "Discord member")}</b><span>On Discord</span></div></div></td>
+                  <td>{m.linked ? <span className="pill good">Linked</span> : <span className="pill line">Not linked</span>}</td>
                   <td className="muted">{fmtDate(m.joined)}</td>
                   <td>{daysIn(m) < 7 ? <span className="pill line">Still in window</span> : M.activatedIn(m) ? <span className="pill good">Activated</span> : <span className="pill rose">Silent</span>}</td>
                 </tr>
@@ -113,7 +114,7 @@ function Leaderboard({ C }) {
             return (
               <tr key={u.id} onClick={() => m && openCreator(m.tiktok ? "c:" + m.tiktok : "m:" + m.id)}>
                 <td className="muted mono">{i + 1}</td>
-                <td><div className="who"><span className="cav">{initials(u.name)}</span><div><b>{u.name}</b><span>{m?.tiktok ? "@" + m.tiktok : "Not linked"}{m?.roles?.length ? " · " + m.roles.join(", ") : ""}</span></div></div></td>
+                <td><div className="who"><span className="cav">{initials(u.name)}</span><div><b>{u.name}</b><span>{m?.tiktok ? "TikTok linked" : "Not linked"}{m?.roles?.length ? " · " + m.roles.join(", ") : ""}</span></div></div></td>
                 <td className="r num" title={STAT_COLS.map(([k, l]) => `${l}: +${u.parts[k].toFixed(1)}`).join("\n")}>{u.score.toFixed(1)}</td>
                 {STAT_COLS.map(([k]) => <td key={k} className="r num">{int(u[k])}</td>)}
               </tr>
@@ -174,7 +175,7 @@ function Revenue({ rows }) {
         <tbody>
           {linked.map((r) => (
             <tr key={r.key} onClick={() => openCreator(r.key)}>
-              <td><div className="who"><span className="cav">{initials(r.name)}</span><div><b>@{r.handle}</b><span>{r.member.user} on Discord</span></div></div></td>
+              <td><div className="who"><span className="cav">{initials(creatorName(r))}</span><div><b>{creatorName(r)}</b><span>On Discord</span></div></div></td>
               <td><span className={"pill " + (r.engaged ? "good" : "line")}>{r.engaged ? "Engaged" : "Not engaged"}</span></td>
               <td className="r num">{r.activeDays}</td><td className="r num">{money(r.gmv, true)}</td><td className="r num">{int(r.videos)}</td><td className="r num">{int(r.views)}</td>
             </tr>

@@ -4,6 +4,7 @@ import { useCruva } from "../hooks/useCruva.js";
 import { useCreators } from "../hooks/useCommunity.js";
 import { fmtDate, int } from "../lib/format.js";
 import { DateRange, Empty, PageHead, Skel } from "../components/ui.jsx";
+import { creatorName, NO_NAME } from "../lib/identity.js";
 
 export default function Content() {
   const { shop, range, money, request, toast, openCreator, autos, setView, canEdit, crmName, crmLive } = useApp();
@@ -11,6 +12,7 @@ export default function Content() {
   const { rows } = useCreators();
   const [busy, setBusy] = useState("");
   const inDiscord = new Set(rows.filter((r) => r.member).map((r) => r.handle));
+  const nameOf = new Map(rows.map((r) => [r.handle, creatorName(r)]));
 
   const use = async (v) => {
     if (!autos.winning_content.channel) return toast("Pick a channel for Winning angle of the week in Automations first.");
@@ -32,7 +34,7 @@ export default function Content() {
               <tr key={v.video_id} onClick={() => openCreator("c:" + v.handle)}>
                 <td className="muted mono">{i + 1}</td>
                 <td><b style={{ color: "var(--color-heading)", fontWeight: 500 }}>“{v.hooks?.[0]?.hook || v.title}”</b><div className="muted" style={{ fontSize: "var(--text-micro)" }}>{v.title.split(" · ")[0]} · <a href={v.video_link} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>Watch on TikTok</a></div></td>
-                <td>@{v.handle} {inDiscord.has(v.handle) && <span className="pill good">In Discord</span>}</td>
+                <td>{nameOf.get(v.handle) || NO_NAME} {inDiscord.has(v.handle) && <span className="pill good">In Discord</span>}</td>
                 <td className="muted">{fmtDate(v.post_time)}</td>
                 <td className="r num">{int(v.views)}</td><td className="r num">{money(v.gmv, true)}</td>
                 <td><button className="btn sm ghost" type="button" disabled={!canEdit || !!busy} onClick={(e) => { e.stopPropagation(); use(v); }}>{busy === v.video_id ? "Building…" : "Use as winning angle"}</button></td>

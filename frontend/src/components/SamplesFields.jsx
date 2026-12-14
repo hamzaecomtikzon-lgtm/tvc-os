@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../context/app.js";
 import { Ico, Sw } from "./ui.jsx";
+import { creatorName } from "../lib/identity.js";
 
 const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
 
@@ -52,7 +53,7 @@ export function SamplesFields({ s, set }) {
           {preview.nudges.length > 0 && (
             <div>
               {preview.nudges.slice(0, 8).map((c) => (
-                <div key={c.applyId} className="lrow"><span className="cav">{(c.name || "?").slice(0, 1).toUpperCase()}</span><div><b>{c.name}</b><span className="sub">@{c.handle} · {c.product}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.n === 2 ? "2nd" : "1st"} · day {c.days}</span></div>
+                <div key={c.applyId} className="lrow"><span className="cav">{creatorName(c).slice(0, 1).toUpperCase()}</span><div><b>{creatorName(c)}</b><span className="sub">{c.product}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.n === 2 ? "2nd" : "1st"} · day {c.days}</span></div>
               ))}
             </div>
           )}

@@ -6,6 +6,7 @@ import { Empty, Ico } from "../../components/ui.jsx";
 import { STATUS, HOW, FOUND } from "./constants.js";
 import { ago } from "./format.js";
 import { BRAND } from "../../lib/brand.js";
+import { creatorName, tiktokUrl } from "../../lib/identity.js";
 
 function Outreach({ rows }) {
   const { go, toast, user } = useApp();
@@ -40,7 +41,7 @@ function Outreach({ rows }) {
           {rows.map((o) => (
             <Fragment key={o.id}>
               <tr onClick={() => setOpen(open === o.id ? null : o.id)}>
-                <td><div className="kcr-who"><span className="kb-pa">{o.avatar ? <img src={o.avatar} alt="" /> : (o.name || "?").slice(0, 1).toUpperCase()}</span><span><b>{o.name}</b><small>{o.tiktok ? "@" + o.tiktok : ""}</small></span></div></td>
+                <td><div className="kcr-who"><span className="kb-pa">{o.avatar ? <img src={o.avatar} alt="" /> : creatorName(o).slice(0, 1).toUpperCase()}</span><span><b>{creatorName(o)}</b></span></div></td>
                 <td><span className={"pill " + (STATUS[o.status]?.[0] || "")}>{STATUS[o.status]?.[1] || o.status}</span></td>
                 <td>{FOUND[o.source] || BRAND}</td>
                 <td>{HOW[o.via] || o.via}</td>
@@ -56,7 +57,7 @@ function Outreach({ rows }) {
                   {o.replies?.length > 0 && <><b>{o.via === "euka" ? "Conversation" : "Replies"}</b><ul>{o.replies.map((r, i) => <li key={i}><span className="muted">{ago(r.at)} · {REPLY_TO[r.to] || "to your bot"}{r.by ? " · " + r.by : ""}</span> {r.text}</li>)}</ul></>}
                   {o.via === "euka" && o.eukaThreadId && user.role !== "Viewer" && <TiktokReply o={o} />}
                   {(o.via === "brand" || o.joinedServerAt || o.replies?.some((r) => r.to === "brand")) && <button className="btn sm" type="button" onClick={() => go("onboarding", { ob: "inbox", dm: o.id })}><Ico name="chat" />Open the conversation</button>}
-                  {(o.via === "tiktok" || o.via === "euka") && <a className="btn sm" href={`https://www.tiktok.com/@${o.tiktok}`} target="_blank" rel="noreferrer"><Ico name="external" />Open @{o.tiktok} on TikTok</a>}
+                  {(o.via === "tiktok" || o.via === "euka") && <a className="btn sm" href={tiktokUrl(o.tiktok)} target="_blank" rel="noreferrer"><Ico name="external" />Open on TikTok</a>}
                 </td></tr>
               )}
             </Fragment>
@@ -82,7 +83,7 @@ function TiktokReply({ o }) {
     try {
       await api("POST", `/creator-search/tiktok/${o.tiktok}/reply`, { text });
       setText("");
-      toast(`Replied to @${o.tiktok} on TikTok`);
+      toast(`Replied to ${creatorName(o)} on TikTok`);
     } catch (e) {
       toast(e.message);
     } finally {
@@ -91,7 +92,7 @@ function TiktokReply({ o }) {
   };
   return (
     <div className="cs-ttreply" onClick={(e) => e.stopPropagation()}>
-      <textarea className="input" rows={2} maxLength={1500} placeholder={`Reply to @${o.tiktok} on TikTok…`} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea className="input" rows={2} maxLength={1500} placeholder={`Reply to ${creatorName(o)} on TikTok…`} value={text} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
       <button className="btn primary sm" type="button" disabled={busy || !text.trim()} onClick={send}><Ico name="send" />{busy ? "Sending…" : "Reply"}</button>
     </div>

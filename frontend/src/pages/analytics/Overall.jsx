@@ -4,6 +4,7 @@ import { useCruva } from "../../hooks/useCruva.js";
 import { initials, int } from "../../lib/format.js";
 import { Chg, Empty, LineChart, Skel } from "../../components/ui.jsx";
 import { micro } from "./shared.js";
+import { creatorName } from "../../lib/identity.js";
 
 /* ---------- overall (CRM) ---------- */
 export const OVERALL = ["total_gmv", "orders", "affiliate_gmv", "ads_gmv", "videos_posted", "samples_delivered"];
@@ -39,8 +40,8 @@ export function Overall({ stats, creators, money }) {
         <section className="tile s6"><div className="th"><h2>Top creators (all of {crmName})</h2></div>
           {creators.rows.filter((c) => c.gmv > 0).slice(0, 8).map((c, i) => (
             <div key={c.key} className="lrow" style={{ cursor: "pointer" }} onClick={() => openCreator(c.key)}>
-              <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="rk">{i + 1}</span><span className="cav">{initials(c.name)}</span></span>
-              <div style={{ minWidth: 0 }}><b>@{c.handle}</b><span className="sub">{c.member ? "In your Discord" : "Not in Discord yet"}</span></div><span className="num">{money(c.gmv, true)}</span>
+              <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="rk">{i + 1}</span><span className="cav">{initials(creatorName(c))}</span></span>
+              <div style={{ minWidth: 0 }}><b>{creatorName(c)}</b><span className="sub">{c.member ? "In your Discord" : "Not in Discord yet"}</span></div><span className="num">{money(c.gmv, true)}</span>
             </div>
           ))}
         </section>

@@ -22,6 +22,7 @@ import Thread from "./inbox/Thread.jsx";
 import Details from "./inbox/Details.jsx";
 import NewMessage from "./inbox/NewMessage.jsx";
 import { BRAND } from "../lib/brand.js";
+import { creatorName } from "../lib/identity.js";
 
 export { CHANNELS, ChannelBadge, unreadOutreach } from "./inbox/shared.jsx";
 
@@ -97,9 +98,9 @@ export default function Inbox() {
             const last = c.msgs.at(-1);
             return (
               <button key={p.key} type="button" className={"ux-conv" + (cur?.key === p.key ? " on" : "") + (p.unread ? " unread" : "")} onClick={() => open(p)}>
-                <span className="ux-av">{p.avatar ? <img src={p.avatar} alt="" /> : initials(p.name)}{p.unread && <i />}</span>
+                <span className="ux-av">{p.avatar ? <img src={p.avatar} alt="" /> : initials(creatorName(p))}{p.unread && <i />}</span>
                 <span className="ux-cm">
-                  <span className="ux-r1"><b>{p.name}</b><small>{ago(p.updatedAt)}</small></span>
+                  <span className="ux-r1"><b>{creatorName(p)}</b><small>{ago(p.updatedAt)}</small></span>
                   <span className="ux-r2"><span className="pv">{last ? (last.me ? "You: " : "") + last.text : c.error || "No messages yet"}</span>
                     <span className="ux-chs">{ORDER.filter((k) => p.convs[k]).map((k) => <ChannelBadge key={k} ch={k} size="sm" />)}</span></span>
                 </span>

@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { downloadCsv } from "../lib/format.js";
+import { hideHandles } from "../lib/identity.js";
 import { Empty, Ico, PageHead, Pop, Skel } from "../components/ui.jsx";
 
 /** Account type column: a team member's role, or what kind of non-person did it. */
@@ -142,15 +143,15 @@ export default function AuditLogs() {
                         <td className="al-shop">{e.shop ? <>{e.shop.region && <small>{e.shop.region}</small>}{e.shop.name}</> : <span className="muted">—</span>}</td>
                         <td><span className={"al-plat " + (PLATFORM_CLASS[e.platform] || "system")}>{e.platform}</span></td>
                         <td className={"al-action" + (LOUD.test(e.action) ? " loud" : "")}>{e.actionLabel}</td>
-                        <td className="al-target" title={e.target || ""}>{e.target || <span className="muted">—</span>}</td>
+                        <td className="al-target" title={hideHandles(e.target) || ""}>{hideHandles(e.target) || <span className="muted">—</span>}</td>
                       </tr>
                       {isOpen && (
                         <tr className="al-detail"><td colSpan={7}>
                           <div className="al-detail-in">
-                            <b>{e.summary}</b>
+                            <b>{hideHandles(e.summary)}</b>
                             {d.fields?.length > 1 && <ul>{d.fields.map((x) => <li key={x}>{x}</li>)}</ul>}
                             {d.text && <blockquote>{d.text}</blockquote>}
-                            {d.summary && <pre>{d.summary}</pre>}
+                            {d.summary && <pre>{hideHandles(d.summary)}</pre>}
                             <div className="muted">
                               {e.actor.name}{e.actor.email ? ` · ${e.actor.email}` : ""} · {new Date(e.at).toLocaleString()}
                               {d.messageUrl && <> · <a href={d.messageUrl} target="_blank" rel="noopener noreferrer" onClick={(ev) => ev.stopPropagation()}>Open the post in Discord</a></>}

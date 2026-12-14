@@ -5,6 +5,7 @@ import { fmtDate, initials, int } from "../../lib/format.js";
 import { LEVELS as LEVEL_LADDER, LevelPill } from "../../lib/levels.jsx";
 import { Empty, Ico, Skel } from "../../components/ui.jsx";
 import { micro } from "./shared.js";
+import { creatorName } from "../../lib/identity.js";
 
 /* ---------- creators table ---------- */
 const SEGS = {
@@ -99,14 +100,14 @@ export function Creators({ rows, loading, error }) {
         <tbody>
           {list.map((c) => (
             <tr key={c.key} onClick={() => openCreator(c.key)}>
-              <td><div className="who"><span className="cav">{c.avatar ? <img src={c.avatar} alt="" onError={(e) => { e.currentTarget.remove(); }} /> : null}{initials(c.name || c.handle)}</span><div><b>{c.handle ? "@" + c.handle : c.name}</b><span>{c.handle ? c.name : "No TikTok handle yet"}</span></div></div></td>
+              <td><div className="who"><span className="cav">{c.avatar ? <img src={c.avatar} alt="" onError={(e) => { e.currentTarget.remove(); }} /> : null}{initials(creatorName(c))}</span><div><b>{creatorName(c)}</b><span>{c.handle ? "TikTok linked" : "No TikTok handle yet"}</span></div></div></td>
               <td><div className="contact">
                 {c.email && <div><Ico name="mail" />{c.email} <span className="src">CRM</span></div>}
                 {c.phone && <div><Ico name="phone" />{c.phone} <span className="src">CRM</span></div>}
                 {c.wa && <div><Ico name="wa" />{c.wa} <span className={"src" + (c.waSrc === "dm" ? " dm" : "")}>{c.waSrc === "dm" ? "From DM" : "CRM"}</span></div>}
                 {!c.email && !c.phone && !c.wa && <span className="muted">Not in {crmName}</span>}
               </div></td>
-              <td>{c.member ? <><span className="pill good">@{c.member.user}</span><div className="muted" style={{ ...micro, marginTop: 3 }}>{c.engaged ? "Engaged" : "Quiet"}</div></> : <span className="pill line">Not in Discord</span>}</td>
+              <td>{c.member ? <><span className="pill good">In Discord</span><div className="muted" style={{ ...micro, marginTop: 3 }}>{c.engaged ? "Engaged" : "Quiet"}</div></> : <span className="pill line">Not in Discord</span>}</td>
               <td><LevelPill level={c.level} /></td>
               <td className="r num">{c.followers != null ? compact(c.followers) : "—"}</td>
               <td className="r num">{c.gmv ? money(c.gmv, true) : "—"}</td>

@@ -2,6 +2,7 @@ import { BRAND } from "../lib/brand.js";
 import { useState } from "react";
 import { useApp } from "../context/app.js";
 import { Ico, Sw } from "./ui.jsx";
+import { creatorName } from "../lib/identity.js";
 
 const WINDOWS = [[30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]];
 const newId = () => "t" + Math.random().toString(36).slice(2, 9);
@@ -75,7 +76,7 @@ export function TiersFields({ s, set }) {
             <div>
               <div className="sec-t">Would move on the next run ({preview.changes.length})</div>
               {preview.changes.slice(0, 8).map((c) => (
-                <div key={c.userId} className="lrow"><span className="cav">{(c.name || "?").slice(0, 1).toUpperCase()}</span><div><b>{c.name}</b><span className="sub">@{c.handle} · {money(c.gmv)}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.current ? label(byId[c.current]) : "—"} → {c.target ? label(byId[c.target]) : "none"}</span></div>
+                <div key={c.userId} className="lrow"><span className="cav">{creatorName(c).slice(0, 1).toUpperCase()}</span><div><b>{creatorName(c)}</b><span className="sub">{money(c.gmv)}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.current ? label(byId[c.current]) : "—"} → {c.target ? label(byId[c.target]) : "none"}</span></div>
               ))}
             </div>
           ) : <p className="muted" style={{ fontSize: "var(--text-small)" }}>Everyone linked is already in the right tier.</p>}
@@ -83,7 +84,7 @@ export function TiersFields({ s, set }) {
             <div>
               <div className="sec-t">Closest to the next tier</div>
               {preview.near.map((c) => (
-                <div key={c.userId} className="lrow"><span className="cav r">{(c.name || "?").slice(0, 1).toUpperCase()}</span><div><b>{c.name}</b><span className="sub">@{c.handle} · {money(c.gmv)}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{money(c.gap)} to {label(byId[c.next])}</span></div>
+                <div key={c.userId} className="lrow"><span className="cav r">{creatorName(c).slice(0, 1).toUpperCase()}</span><div><b>{creatorName(c)}</b><span className="sub">{money(c.gmv)}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{money(c.gap)} to {label(byId[c.next])}</span></div>
               ))}
             </div>
           )}

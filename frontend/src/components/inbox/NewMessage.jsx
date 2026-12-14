@@ -7,6 +7,7 @@ import { initials } from "../../lib/format.js";
 import { Dialog, Ico } from "../ui.jsx";
 import { CHANNELS, ORDER, clean, ChannelBadge } from "./shared.jsx";
 import { BRAND } from "../../lib/brand.js";
+import { creatorName, hideHandles } from "../../lib/identity.js";
 
 /** Start a conversation: pick the channel, the person, write, send. */
 function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
@@ -33,8 +34,8 @@ function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
   useEffect(() => { setTo(null); setErr(""); setFind(""); }, [ch]);
 
   const options = ch === "discord"
-    ? members.filter((m) => !m.left && !m.bot && (!f || [m.name, m.user, m.tiktok].join(" ").toLowerCase().includes(f))).slice(0, 40).map((m) => ({ id: m.id, name: m.name, sub: "@" + m.user + (m.tiktok ? " · TikTok @" + m.tiktok : "") }))
-    : ch === "kreo" ? (kreoHits || []).filter((c) => !c.sample).slice(0, 40).map((c) => ({ id: c.id, name: c.name, sub: [c.tiktok && "@" + c.tiktok, c.niche, c.inServer ? "in your server" : "not in your server yet"].filter(Boolean).join(" · "), off: !c.inServer }))
+    ? members.filter((m) => !m.left && !m.bot && (!f || [m.name, m.user, m.tiktok].join(" ").toLowerCase().includes(f))).slice(0, 40).map((m) => ({ id: m.id, name: creatorName(m, "Discord member"), sub: m.tiktok ? "On Discord · TikTok linked" : "On Discord" }))
+    : ch === "kreo" ? (kreoHits || []).filter((c) => !c.sample).slice(0, 40).map((c) => ({ id: c.id, name: creatorName(c), sub: [c.tiktok && "TikTok linked", c.niche, c.inServer ? "in your server" : "not in your server yet"].filter(Boolean).join(" · "), off: !c.inServer }))
       : [];
   const h = clean(handle);
   const botOff = ch !== "tiktok" && ownBot.ready && !ownBot.on;
@@ -48,7 +49,7 @@ function NewMessage({ people, tiktokOff, ownBot, onClose, onSent }) {
       const path = ch === "tiktok" ? `/creator-search/tiktok/${h}/message` : `/inbox/discord/${to.id}/message`;
       const r = await api("POST", path, ch === "tiktok" ? { text: text.trim(), name: "@" + h } : { text: text.trim() });
       if (!r.ok) throw new Error(r.result);
-      toast(r.result || "Sent");
+      toast(hideHandles(r.result) || "Sent");
       const id = ch === "tiktok" ? "tt-" + h : to.id;
       const p = people.find((x) => x.key === id || Object.values(x.convs).some((c) => c.id === id));
       onSent(p?.key || id, ch === "tiktok" ? "tiktok" : "discord");

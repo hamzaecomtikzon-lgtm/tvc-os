@@ -6,6 +6,7 @@ import { DiscordMark, KreoMark, TikTokMark } from "./marks.jsx";
 import { STATUS, FOUND } from "./constants.js";
 import { compact, usd, country } from "./format.js";
 import { BRAND, brandCopy } from "../../lib/brand.js";
+import { creatorName } from "../../lib/identity.js";
 
 /** One line above the results: what this source searched and anything to fix. */
 function SourceInfo({ src, data, go }) {
@@ -34,12 +35,11 @@ function Card({ c, lists, onSave, onMessage, picked, onPick }) {
   const Mark = { discord: DiscordMark, kreo: KreoMark, tiktok: TikTokMark }[c.source] || KreoMark;
   return (
     <article className={"cs-card" + (c.sample ? " sample" : "") + (picked ? " picked" : "")}>
-      {picked !== undefined && <input className="cs-pick" type="checkbox" checked={picked} onChange={onPick} aria-label={`Select ${c.name}`} />}
+      {picked !== undefined && <input className="cs-pick" type="checkbox" checked={picked} onChange={onPick} aria-label={`Select ${creatorName(c)}`} />}
       <div className="cs-top">
-        <span className="cs-av">{c.avatar ? <img src={c.avatar} alt="" loading="lazy" /> : (c.name || "?").slice(0, 1).toUpperCase()}<i className={"cs-from cs-s-" + c.source} title={"Found on " + FOUND[c.source]}><Mark /></i></span>
+        <span className="cs-av">{c.avatar ? <img src={c.avatar} alt="" loading="lazy" /> : creatorName(c).slice(0, 1).toUpperCase()}<i className={"cs-from cs-s-" + c.source} title={"Found on " + FOUND[c.source]}><Mark /></i></span>
         <div style={{ minWidth: 0 }}>
-          <b>{c.name}</b>
-          {c.tiktok ? <a href={`https://www.tiktok.com/@${c.tiktok}`} target="_blank" rel="noreferrer">@{c.tiktok}</a> : c.user ? <span className="cs-sub">@{c.user} on Discord</span> : null}
+          <b>{creatorName(c)}</b>
         </div>
         <LevelPill level={c.level} />
       </div>

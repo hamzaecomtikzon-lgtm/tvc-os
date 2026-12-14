@@ -5,6 +5,7 @@ import { api } from "../../services/api.js";
 import { Dialog, Ico } from "../../components/ui.jsx";
 import { useEuka } from "../../components/EukaConnect.jsx";
 import { BRAND, brandCopy } from "../../lib/brand.js";
+import { creatorName, hideHandles } from "../../lib/identity.js";
 
 /** How a message can reach this creator: [{ key, path, body, icon, label, about }], best first. */
 function routesFor(c, server, euka) {
@@ -20,8 +21,8 @@ function routesFor(c, server, euka) {
   if (c.source === "tiktok") {
     const r = [{ key: "tiktok", path: `/creator-search/tiktok/${c.tiktok}/message`, body: { name: c.name, avatar: c.avatar, level: c.level }, icon: "send", label: euka?.on ? "TikTok Shop DM (Euka)" : "TikTok Shop DM",
       about: euka?.on
-        ? <>Sent to <b>@{c.tiktok}</b> as a TikTok Shop DM from <b>{euka.conn.brandName}</b>, through your Euka inbox. Their reply shows up in Outreach (and in Euka).</>
-        : <>Sent from your TikTok Shop through Cruva, to <b>@{c.tiktok}</b>. Their reply arrives in your TikTok Shop / Cruva inbox. Connect Euka in Settings → CRM to send through Euka instead.</> }];
+        ? <>Sent to <b>{creatorName(c)}</b> as a TikTok Shop DM from <b>{euka.conn.brandName}</b>, through your Euka inbox. Their reply shows up in Outreach (and in Euka).</>
+        : <>Sent from your TikTok Shop through Cruva, to <b>{creatorName(c)}</b>. Their reply arrives in your TikTok Shop / Cruva inbox. Connect Euka in Settings → CRM to send through Euka instead.</> }];
     if (c.memberId) r.push(bot(c.memberId));
     else if (c.kreoId) r.push(viaKreo(c.kreoId, false));
     return r;
@@ -67,7 +68,7 @@ function MessageDialog({ c, onClose, onSent }) {
           <small>Be specific: what you’d like them to make, and what they get (free sample, commission, a flat fee). One message every few days per creator.</small>
         </label>
       )}
-      {out && <p className={"kb-result " + (out.ok ? "ok" : "bad")} role="status"><Ico name={out.ok ? "check" : "x"} />{brandCopy(out.result)}</p>}
+      {out && <p className={"kb-result " + (out.ok ? "ok" : "bad")} role="status"><Ico name={out.ok ? "check" : "x"} />{hideHandles(brandCopy(out.result), { [c.tiktok || ""]: creatorName(c) })}</p>}
     </Dialog>
   );
 }

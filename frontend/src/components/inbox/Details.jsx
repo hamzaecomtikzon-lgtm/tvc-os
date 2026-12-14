@@ -7,6 +7,7 @@ import { ago, initials, int } from "../../lib/format.js";
 import { Ico } from "../ui.jsx";
 import { SAMPLE, clean } from "./shared.jsx";
 import { BRAND } from "../../lib/brand.js";
+import { creatorName, tiktokUrl } from "../../lib/identity.js";
 
 /** The creator panel: brand performance from the CRM, their videos and samples, contact details and onboarding. */
 function Details({ p }) {
@@ -29,7 +30,7 @@ function Details({ p }) {
     const res = await requestWait("dm_link", { userId: t.userId, tiktok: h });
     setBusy(false);
     if (!res.ok) return toast(res.error || "Couldn’t save the handle.");
-    toast(h ? `Linked to @${clean(h)}` : "TikTok unlinked");
+    toast(h ? "TikTok linked" : "TikTok unlinked");
     setLinking(null);
   };
   const kp = (l, v) => <div className="ux-kp"><span>{l}</span><b>{v}</b></div>;
@@ -37,19 +38,19 @@ function Details({ p }) {
   return (
     <aside className="ux-side" aria-label="Creator details">
       <div className="ux-prof">
-        <span className="ux-av lg">{p.avatar || cr?.avatar ? <img src={p.avatar || cr.avatar} alt="" /> : initials(p.name)}</span>
-        <div style={{ minWidth: 0 }}><b>{p.name}</b>{handle && <a href={"https://www.tiktok.com/@" + handle} target="_blank" rel="noopener noreferrer">@{handle} <Ico name="external" /></a>}</div>
+        <span className="ux-av lg">{p.avatar || cr?.avatar ? <img src={p.avatar || cr.avatar} alt="" /> : initials(creatorName(p))}</span>
+        <div style={{ minWidth: 0 }}><b>{creatorName(p)}</b>{handle && <a href={tiktokUrl(handle)} target="_blank" rel="noopener noreferrer">TikTok profile <Ico name="external" /></a>}</div>
       </div>
       <div className="ux-pbtn">
         <button className="btn sm primary" type="button" onClick={() => document.querySelector(".ux-compose textarea")?.focus()}><Ico name="chat" />Message</button>
         {cr ? <button className="btn sm" type="button" onClick={() => openCreator(cr.key)}>Open full profile <Ico name="external" /></button>
-          : handle ? <a className="btn sm" href={"https://www.tiktok.com/@" + handle} target="_blank" rel="noopener noreferrer">View on TikTok <Ico name="external" /></a> : null}
+          : handle ? <a className="btn sm" href={tiktokUrl(handle)} target="_blank" rel="noopener noreferrer">View on TikTok <Ico name="external" /></a> : null}
       </div>
 
       <section>
         <div className="sec-t">Brand performance <span className="muted">· {range.from} – {range.to}</span></div>
         <div className="ux-kps">{kp("GMV", cr?.inCrm ? money(cr.gmv, true) : "—")}{kp("Sales", cr?.inCrm ? int(cr.sales) : "—")}{kp("Videos", cr?.inCrm ? int(cr.videos) : "—")}{kp("Commission", cr?.inCrm ? money(cr.commission, true) : "—")}</div>
-        {!cr?.inCrm && <p className="muted ux-micro">{handle ? `@${handle} has no sales in ${crmLive ? crmName : "your CRM (sample data until a CRM is connected)"} for these dates.` : "Link their TikTok handle to see sales from your CRM."}</p>}
+        {!cr?.inCrm && <p className="muted ux-micro">{handle ? `${creatorName(p, "This creator")} has no sales in ${crmLive ? crmName : "your CRM (sample data until a CRM is connected)"} for these dates.` : "Link their TikTok handle to see sales from your CRM."}</p>}
       </section>
 
       {handle && (
@@ -77,9 +78,9 @@ function Details({ p }) {
       <section>
         <div className="sec-t">Contact</div>
         <div className="dl">
-          <div><span className="k">Discord</span><span className="v">{p.user ? "@" + p.user : "—"}</span><span /></div>
+          <div><span className="k">Discord</span><span className="v">{p.user ? "In your server" : "—"}</span><span /></div>
           {linking === null ? (
-            <div><span className="k">TikTok</span><span className="v">{handle ? "@" + handle : <span className="muted">Not linked</span>}</span>{t && canEdit ? <button className="btn sm ghost" type="button" aria-label="Edit TikTok handle" onClick={() => setLinking(handle ? "@" + handle : "")}><Ico name="edit" /></button> : <span />}</div>
+            <div><span className="k">TikTok</span><span className="v">{handle ? "Linked" : <span className="muted">Not linked</span>}</span>{t && canEdit ? <button className="btn sm ghost" type="button" aria-label="Edit TikTok handle" onClick={() => setLinking(handle ? "@" + handle : "")}><Ico name="edit" /></button> : <span />}</div>
           ) : (
             <div style={{ gridTemplateColumns: "1fr" }}>
               <input className="input" style={{ height: 34 }} autoFocus aria-label="TikTok handle" placeholder="@handle" value={linking} disabled={busy} onChange={(e) => setLinking(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveLink(); if (e.key === "Escape") setLinking(null); }} />

@@ -5,6 +5,7 @@ import { useCommunity } from "../hooks/useCommunity.js";
 import { ago, initials } from "../lib/format.js";
 import { BotAvatar, Empty, Ico, PageHead, Sw, Tabs } from "../components/ui.jsx";
 import Inbox, { unreadOutreach } from "../components/Inbox.jsx";
+import { creatorName } from "../lib/identity.js";
 
 const answered = (t) => t.msgs.some((m) => m.from === "c");
 
@@ -131,7 +132,7 @@ function Responses() {
         <tbody>
           {dms.map((t) => (
             <tr key={t.userId} onClick={() => setView({ ob: "inbox", dm: t.userId })}>
-              <td><div className="who"><span className="cav">{initials(t.name)}</span><div><b>{t.name}</b><span>{t.tiktok ? "@" + t.tiktok + " · " : ""}{ago(t.updatedAt)}</span></div></div></td>
+              <td><div className="who"><span className="cav">{initials(creatorName(t, "Discord member"))}</span><div><b>{creatorName(t, "Discord member")}</b><span>{t.tiktok ? "TikTok linked · " : ""}{ago(t.updatedAt)}</span></div></div></td>
               <td><span className={"pill " + (t.status === "done" || t.status === "needs" ? "good" : t.status === "closed" ? "line" : "")}>{t.status === "done" || t.status === "needs" ? "Done" : t.status === "closed" ? "Not delivered" : answered(t) ? "In progress" : "No reply"}</span></td>
               {ob.questions.map((q) => <td key={q}>{t.answers?.[q] || <span className="muted">—</span>}</td>)}
             </tr>
@@ -143,7 +144,7 @@ function Responses() {
         <section className="card2" style={{ marginTop: 16 }}>
           <div className="h"><h3>Not welcomed yet</h3><p>{fresh.length} member{fresh.length === 1 ? "" : "s"} joined before the bot was listening. Send them the welcome DM now.</p><div className="r"><button className="btn sm primary" type="button" disabled={!isAdmin || !!busy} onClick={welcomeAll}>{busy === "all" ? "Sending…" : `Welcome all ${fresh.length > 100 ? "(100 at a time)" : fresh.length}`}</button></div></div>
           {fresh.slice(0, 50).map((m) => (
-            <div key={m.id} className="trow"><div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="cav">{initials(m.name)}</span><div><b>{m.name}</b><span>@{m.user} · joined {m.joined}</span></div></div><button className="btn sm" type="button" disabled={!canEdit || !!busy} onClick={() => welcome(m)}>{busy === m.id ? "Sending…" : "Send welcome DM"}</button></div>
+            <div key={m.id} className="trow"><div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="cav">{initials(m.name)}</span><div><b>{creatorName(m, "Discord member")}</b><span>Joined {m.joined}</span></div></div><button className="btn sm" type="button" disabled={!canEdit || !!busy} onClick={() => welcome(m)}>{busy === m.id ? "Sending…" : "Send welcome DM"}</button></div>
           ))}
         </section>
       )}

@@ -2,6 +2,7 @@ import { useApp } from "../context/app.js";
 import { useCreators } from "../hooks/useCommunity.js";
 import { fmtDate, initials, int, rangeText } from "../lib/format.js";
 import { Drawer, Ico } from "./ui.jsx";
+import { creatorName, tiktokUrl } from "../lib/identity.js";
 
 /** Everything known about one creator: sales and contact details from the CRM, activity and DMs from Discord. */
 export default function CreatorDrawer() {
@@ -21,11 +22,11 @@ export default function CreatorDrawer() {
   );
   return (
     <Drawer
-      title={<span style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="cav r">{initials(c.name || c.handle)}</span>{c.handle ? "@" + c.handle : c.name}</span>}
+      title={<span style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="cav r">{initials(creatorName(c))}</span>{creatorName(c)}</span>}
       onClose={close}
       footer={<>
         {t && <button className="btn" type="button" onClick={() => go("onboarding", { ob: "inbox", dm: t.userId })}><Ico name="chat" />Open DM</button>}
-        {c.handle && <a className="btn" href={"https://www.tiktok.com/@" + c.handle} target="_blank" rel="noopener noreferrer"><Ico name="external" />View on TikTok</a>}
+        {c.handle && <a className="btn" href={tiktokUrl(c.handle)} target="_blank" rel="noopener noreferrer"><Ico name="external" />View on TikTok</a>}
       </>}
     >
       <div className="kpis6" style={{ gridTemplateColumns: "repeat(3, 1fr)", margin: 0 }}>
@@ -36,14 +37,14 @@ export default function CreatorDrawer() {
       <div>
         <div className="sec-t">Contact</div>
         <div className="dl">
-          <Row k="Name" v={c.name} />
+          <Row k="Name" v={creatorName(c, "")} />
           <Row k="Email" v={c.email} src="crm" canCopy />
           <Row k="Phone" v={c.phone} src="crm" canCopy />
           <Row k="WhatsApp" v={c.wa} src={c.waSrc} canCopy />
-          <Row k="Discord" v={c.member ? "@" + c.member.user : ""} />
-          <Row k="TikTok" v={c.handle ? "@" + c.handle : ""} />
+          <Row k="Discord" v={c.member ? "In your server" : ""} />
+          <Row k="TikTok" v={c.handle ? "Linked" : ""} />
         </div>
-        {!c.inCrm && <p className="muted" style={{ fontSize: "var(--text-micro)", marginTop: 8 }}>{c.handle ? `@${c.handle} isn’t a creator in ${crmName}, so there are no sales numbers.` : "This member hasn’t shared a TikTok handle yet, so they aren’t linked to a creator."}</p>}
+        {!c.inCrm && <p className="muted" style={{ fontSize: "var(--text-micro)", marginTop: 8 }}>{c.handle ? `${creatorName(c, "This creator")} isn’t a creator in ${crmName}, so there are no sales numbers.` : "This member hasn’t shared a TikTok handle yet, so they aren’t linked to a creator."}</p>}
       </div>
       <div>
         <div className="sec-t">Activity</div>

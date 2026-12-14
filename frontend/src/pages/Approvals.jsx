@@ -5,6 +5,7 @@ import { draftMsgs } from "../lib/discordMarkdown.js";
 import { fmtTime } from "../lib/format.js";
 import { Dc, Empty, Ico, PageHead, Tabs } from "../components/ui.jsx";
 import { Flags } from "./approvals/Flags.jsx";
+import { creatorName } from "../lib/identity.js";
 
 const TABS = [["pending", "Waiting on you"], ["flagged", "Flagged messages"], ["posted", "Posted"], ["rejected", "Rejected"]];
 
@@ -72,7 +73,7 @@ function Draft({ d }) {
           <div style={{ marginTop: 14 }}>
             <div className="sec-t">Who gets a DM</div>
             {d.action.nudges.slice(0, 30).map((c) => (
-              <div key={c.applyId} className="lrow"><span className="cav">{(c.name || "?").slice(0, 1).toUpperCase()}</span><div><b>{c.name}</b><span className="sub">@{c.handle} · {c.product}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.n === 2 ? "2nd reminder" : "1st"} · day {c.days}</span></div>
+              <div key={c.applyId} className="lrow"><span className="cav">{creatorName(c).slice(0, 1).toUpperCase()}</span><div><b>{creatorName(c)}</b><span className="sub">{c.product}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{c.n === 2 ? "2nd reminder" : "1st"} · day {c.days}</span></div>
             ))}
             {d.action.nudges.length > 30 && <p className="muted" style={{ fontSize: "var(--text-micro)" }}>and {d.action.nudges.length - 30} more</p>}
           </div>
@@ -81,7 +82,7 @@ function Draft({ d }) {
           <div style={{ marginTop: 14 }}>
             <div className="sec-t">Role changes</div>
             {d.action.changes.slice(0, 30).map((c) => (
-              <div key={c.userId} className="lrow"><span className="cav">{(c.name || "?").slice(0, 1).toUpperCase()}</span><div><b>{c.name}</b><span className="sub">@{c.handle}</span></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{tierName(c.current)} → {tierName(c.target)}</span></div>
+              <div key={c.userId} className="lrow"><span className="cav">{creatorName(c).slice(0, 1).toUpperCase()}</span><div><b>{creatorName(c)}</b></div><span className="num" style={{ fontFamily: "var(--font-sans)" }}>{tierName(c.current)} → {tierName(c.target)}</span></div>
             ))}
             {d.action.changes.length > 30 && <p className="muted" style={{ fontSize: "var(--text-micro)" }}>and {d.action.changes.length - 30} more</p>}
           </div>

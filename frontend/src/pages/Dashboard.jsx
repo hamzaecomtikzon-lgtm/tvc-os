@@ -4,6 +4,7 @@ import { useCommunity, useCreators } from "../hooks/useCommunity.js";
 import { AUTOS, WEEKDAYS, daysTimeText, scheduleText, timeText } from "../lib/constants.js";
 import { ago, initials, int, rangeText } from "../lib/format.js";
 import { Chg, DateRange, Empty, Ico, LineChart, PageHead, Skel, Sw } from "../components/ui.jsx";
+import { creatorName } from "../lib/identity.js";
 
 const FULL = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 const STATS = ["total_gmv", "affiliate_gmv", "orders"];
@@ -80,8 +81,8 @@ export default function Dashboard() {
           <div className="th"><h2>Top creators</h2><span className="muted" style={{ fontSize: "var(--text-micro)" }}>by GMV</span><div className="r"><a className="more" href="#analytics" onClick={(e) => { e.preventDefault(); go("analytics", { an: "community", ct: "creators" }); }}>See all <Ico name="arrow" /></a></div></div>
           {top.length ? top.map((c, i) => (
             <div key={c.key} className="lrow" style={{ cursor: "pointer" }} onClick={() => openCreator(c.key)}>
-              <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="rk">{i + 1}</span><span className={"cav" + (i === 0 ? " r" : "")}>{initials(c.name)}</span></span>
-              <div style={{ minWidth: 0 }}><b>@{c.handle}</b><span className="sub">{int(c.sales)} sales{c.member ? " · in Discord" : ""}</span></div>
+              <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className="rk">{i + 1}</span><span className={"cav" + (i === 0 ? " r" : "")}>{initials(creatorName(c))}</span></span>
+              <div style={{ minWidth: 0 }}><b>{creatorName(c)}</b><span className="sub">{int(c.sales)} sales{c.member ? " · in Discord" : ""}</span></div>
               <span className="num">{money(c.gmv, true)}</span>
             </div>
           )) : <Empty>No sales in this range.</Empty>}
