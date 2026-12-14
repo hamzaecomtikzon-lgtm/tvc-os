@@ -13,7 +13,8 @@
     "test:chat": "node --disable-warning=ExperimentalWarning scripts/test-chat.js",
     "test:sop": "node --disable-warning=ExperimentalWarning scripts/test-sop.js",
     "test:preview": "node --disable-warning=ExperimentalWarning scripts/test-preview.js",
-    "test:bots": "node --disable-warning=ExperimentalWarning scripts/test-bots.js"
+    "test:bots": "node --disable-warning=ExperimentalWarning scripts/test-bots.js",
+    "test:reacher": "node --disable-warning=ExperimentalWarning scripts/test-reacher.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

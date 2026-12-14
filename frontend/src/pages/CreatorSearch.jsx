@@ -167,7 +167,7 @@ export default function CreatorSearch() {
           )}
           <label className="field">Followers at least<input className="input" type="number" min="0" placeholder="e.g. 10000" value={f.minFollowers} onChange={(e) => setFilters({ ...f, minFollowers: e.target.value })} /></label>
           <label className="field">Followers at most<input className="input" type="number" min="0" placeholder="Any" value={f.maxFollowers} onChange={(e) => setFilters({ ...f, maxFollowers: e.target.value })} /></label>
-          <label className="field">30-day GMV at least ($)<input className="input" type="number" min="0" placeholder="e.g. 1000" value={f.minGmv} onChange={(e) => setFilters({ ...f, minGmv: e.target.value })} /></label>
+          <label className="field">{src === "tiktok" && data?.gmvLabel ? data.gmvLabel : "30-day GMV"} at least ($)<input className="input" type="number" min="0" placeholder="e.g. 1000" value={f.minGmv} onChange={(e) => setFilters({ ...f, minGmv: e.target.value })} /></label>
           <label className="field">Sort by
             <select className="input" value={f.sort} onChange={(e) => setFilters({ ...f, sort: e.target.value })}>
               <option value="gmv">{src === "tiktok" ? "Best match" : "30-day GMV"}</option><option value="followers">Followers</option><option value="level">Level</option>

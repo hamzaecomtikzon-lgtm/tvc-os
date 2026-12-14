@@ -15,6 +15,10 @@ export const cruva = {
   searchVideos: tool("searchVideos"),
   /** Every creator in the CRM with contact details and sales in the range. */
   listCreators: tool("listCreators"),
+  /** One page of creators: { rows, page, pageSize, total, pages, view, period: "range"|"lifetime", capabilities }. */
+  creatorsPage: tool("creatorsPage"),
+  /** Specific creators by TikTok handle (up to 100), for those beyond the CRM list (Discord matching). */
+  findCreators: tool("findCreators"),
   /** GMV and orders per product. */
   topProducts: tool("topProducts"),
 };

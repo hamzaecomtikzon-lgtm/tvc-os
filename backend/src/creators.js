@@ -167,14 +167,15 @@ export async function metricsFor(c) {
     try { shops = await crm.listShops(); } catch { continue; }
     for (const shop of shops) {
       let rows = [];
-      try { rows = await crm.listCreators({ shop_id: shop.id, date_from, date_to }); } catch { continue; }
+      try { rows = await crm.findCreators({ shop_id: shop.id, date_from, date_to, handles: [handle] }); } catch { continue; }
       const hit = rows.find((r) => String(r.handle).toLowerCase() === handle);
       if (!hit) continue;
       out.found = true;
       out.gmv = Math.round((out.gmv + (hit.gmv || 0)) * 100) / 100;
       out.sales += hit.sales || 0;
-      out.videos += hit.videos || 0;
-      out.views += hit.views || 0;
+      // A CRM without per-creator video numbers (Reacher) leaves them unknown rather than adding a made-up 0.
+      if (hit.videos != null) { out.videos += hit.videos; out.videosKnown = true; }
+      if (hit.views != null) { out.views += hit.views; out.viewsKnown = true; }
       out.sources.push(store.owner(ns)?.brand || shop.name);
       out.likes = (out.likes || 0) + (hit.likes || 0);
       out.comments = (out.comments || 0) + (hit.comments || 0);
@@ -183,18 +184,25 @@ export async function metricsFor(c) {
       takeProfile(out, hit);
     }
   }
+  if (out.found) {
+    if (!out.videosKnown) out.videos = null;
+    if (!out.viewsKnown) out.views = null;
+  }
+  delete out.videosKnown;
+  delete out.viewsKnown;
   // Level, followers and platform-wide GMV describe the creator, not a shop: when the brands they came
   // from don't know them, look them up in other brands' live CRMs (profile only, never those shops' sales).
   if (out.level == null && out.followers == null) {
     const seen = new Set(brands.map((b) => b.ns));
-    const others = store.workspaces().filter(({ ns }) => !seen.has(ns) && crmSource(ns) === "cruva").slice(0, 10);
+    // Cruva and Reacher can look a creator up by handle; only their profile fields are kept (takeProfile).
+    const others = store.workspaces().filter(({ ns }) => !seen.has(ns) && ["cruva", "reacher"].includes(crmSource(ns))).slice(0, 10);
     for (const { ns } of others) {
       const crm = crmFor(ns);
       let shops = [];
       try { shops = await crm.listShops(); } catch { continue; }
       for (const shop of shops) {
         let rows = [];
-        try { rows = await crm.listCreators({ shop_id: shop.id, date_from, date_to }); } catch { continue; }
+        try { rows = await crm.findCreators({ shop_id: shop.id, date_from, date_to, handles: [handle] }); } catch { continue; }
         const hit = rows.find((r) => String(r.handle).toLowerCase() === handle);
         if (hit) { takeProfile(out, hit); out.found = true; out.profileOnly = !out.sources.length; }
       }
@@ -204,14 +212,18 @@ export async function metricsFor(c) {
   return out;
 }
 
-/** Creator-level fields (not a shop's sales) from a CRM row. */
+/**
+ * Creator-level fields (not a shop's sales) from a CRM row. platformGmv here means 30-day TikTok GMV; a CRM whose
+ * creator GMV covers another period labels it (platformGmvLabel, e.g. Reacher's overall GMV) and it isn't copied.
+ */
 function takeProfile(out, hit) {
-  if (hit.platformGmv != null) out.platformGmv = Math.max(out.platformGmv ?? 0, hit.platformGmv);
+  const gmv30 = hit.platformGmvLabel ? null : hit.platformGmv;
+  if (gmv30 != null) out.platformGmv = Math.max(out.platformGmv ?? 0, gmv30);
   if (hit.followers != null) out.followers = Math.max(out.followers ?? 0, hit.followers);
   if (hit.categories?.length) out.categories = [...new Set([...(out.categories || []), ...hit.categories])].slice(0, 6);
   if (hit.language) out.language = hit.language;
   if (hit.engagement != null) out.engagement = hit.engagement;
-  const lv = normalizeLevel(hit.level, hit.platformGmv);
+  const lv = normalizeLevel(hit.level, gmv30);
   if (lv != null) out.level = Math.max(out.level ?? 0, lv);
 }
 async function refresh(c) {

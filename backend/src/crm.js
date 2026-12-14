@@ -14,6 +14,7 @@ import { makeEuka, makeReacher } from "./crmMore.js";
 import { eukaBrand, eukaConnected } from "./euka.js";
 import { sample } from "./crm/sample.js";
 import { makeLive } from "./crm/cruva.js";
+import { withPaging } from "./crm/paging.js";
 
 export { EMPTY_CREATOR, isDate, productLabel, rangeOrThrow } from "./crm/shapes.js";
 export { sampleDiscordMembers } from "./crm/sample.js";
@@ -32,7 +33,10 @@ const envKeyFor = (ns) => (process.env.CRUVA_API_KEY && ns && allowed().has(Stri
 /** The Cruva API key a workspace's data is read with, or null for sample data. Server-side only. */
 export const cruvaKeyFor = (ns) => crmKeys.key(ns, "cruva") || envKeyFor(ns);
 
-const wrap = (impl) => Object.fromEntries(Object.keys(sample).map((name) => [name, async (input = {}) => impl[name](input)]));
+// Every CRM answers the same tools: the sample set, plus paged and by-handle creator reads (crm/paging.js adds
+// them over listCreators where the CRM has no native ones).
+const TOOLS = [...Object.keys(sample), "creatorsPage", "findCreators"];
+const wrap = (raw) => { const impl = withPaging(raw); return Object.fromEntries(TOOLS.map((name) => [name, async (input = {}) => impl[name](input)])); };
 const SAMPLE = wrap(sample);
 const clients = new Map(); // sha256(key) → wrapped live tools; one client (and cache) per key
 const keyId = (key) => createHash("sha256").update(key).digest("hex");

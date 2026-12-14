@@ -18,9 +18,9 @@ function SourceInfo({ src, data, go }) {
     );
   }
   if (src === "tiktok") {
-    const sender = euka.on ? <>Messages go out as TikTok Shop DMs through <b>Euka</b> ({euka.conn.brandName}).</> : data.live ? "Messages go out as TikTok Shop DMs from that shop." : null;
+    const sender = euka.on ? <>Messages go out as TikTok Shop DMs through <b>Euka</b> ({euka.conn.brandName}).</> : data.provider === "reacher" ? "Sending TikTok Shop DMs needs Euka connected; Reacher is used for search only." : data.live ? "Messages go out as TikTok Shop DMs from that shop." : null;
     return data.live
-      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + brandCopy(data.note) : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
+      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through {data.provider === "reacher" ? "Reacher" : "Cruva"}{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + brandCopy(data.note) : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
       : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop.{euka.on ? <> DMs will go out through Euka ({euka.conn.brandName}).</> : " Connect Euka to send them TikTok Shop DMs."}</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect</button></p>;
   }
   return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join {BRAND}.</span></p> : null;
@@ -56,7 +56,8 @@ function Card({ c, lists, onSave, onMessage, picked, onPick }) {
       </div>
       <dl className="cs-stats">
         <div><dt>Followers</dt><dd>{compact(c.followers)}</dd></div>
-        <div><dt>30-day GMV</dt><dd>{usd(c.gmv30)}</dd></div>
+        {/* A CRM that labels its GMV (Reacher: overall, no stated period) shows its own label, never "30-day". */}
+        {c.gmvLabel && c.gmv30 == null ? <div><dt>{c.gmvLabel}</dt><dd>{usd(c.platformGmv)}</dd></div> : <div><dt>30-day GMV</dt><dd>{usd(c.gmv30)}</dd></div>}
         <div><dt>{third[0]}</dt><dd>{third[1]}</dd></div>
       </dl>
       {covers.length > 0 && (

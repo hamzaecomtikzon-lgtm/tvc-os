@@ -18,7 +18,9 @@
 import { store, sql } from "./store.js";
 import { discord, dmRefusal } from "./discord.js";
 import * as audit from "./audit.js";
-import { crmFor, cruvaKeyFor } from "./crm.js";
+import { crmFor, crmSource, cruvaKeyFor } from "./crm.js";
+import { crmKeys } from "./crmKeys.js";
+import { reacherCaller, reacherSearch } from "./crm/reacher.js";
 import { withCruvaMcp } from "./cruvaMcp.js";
 import { eukaConnected, eukaReplies, eukaReply, eukaSendDm } from "./euka.js";
 import { addDays, todayUTC, ymd } from "./dates.js";
@@ -57,8 +59,15 @@ function kreoOf(id) {
   return c && c.status === "joined" && c.consent ? c : null;
 }
 
-/** The brand's own CRM rows for the last 30 days, by handle. Empty when the CRM can't be read. */
-async function crmByHandle(ns) {
+/** Members matched beyond the CRM's top list are looked up by handle, this many per search at most. */
+const LOOKUP_MAX = 300;
+
+/**
+ * The brand's own CRM rows for the last 30 days, by handle. Empty when the CRM can't be read. The CRM's list holds
+ * its top creators; `handles` (default: the server's linked members) missing from it are looked up by handle, so a
+ * member who sells little is still matched, however big the roster is.
+ */
+async function crmByHandle(ns, handles = [...serverHandles(ns).keys()]) {
   const out = new Map();
   try {
     const crm = crmFor(ns);
@@ -66,8 +75,15 @@ async function crmByHandle(ns) {
     const ws = store.get(ns, "workspace/main") || {};
     const shop = shops.find((s) => s.id === ws.shopId) || shops[0];
     if (!shop) return out;
-    const rows = await crm.listCreators({ shop_id: shop.id, date_from: ymd(addDays(todayUTC(), -30)), date_to: ymd(addDays(todayUTC(), -1)) });
+    const range = { shop_id: shop.id, date_from: ymd(addDays(todayUTC(), -30)), date_to: ymd(addDays(todayUTC(), -1)) };
+    const rows = await crm.listCreators(range);
     for (const r of rows) if (r.handle) out.set(String(r.handle).toLowerCase(), r);
+    // Only Reacher's list is a top slice of the roster; other CRMs' lists already hold everyone they can match.
+    const missing = crmSource(ns) !== "reacher" ? [] : [...new Set(handles.map(cleanHandle))].filter((h) => HANDLE.test(h) && !out.has(h)).slice(0, LOOKUP_MAX);
+    for (let i = 0; i < missing.length; i += 100) {
+      const found = await crm.findCreators({ ...range, handles: missing.slice(i, i + 100) }).catch((e) => { console.error("[discord search] lookup", e.message); return []; });
+      for (const r of found) if (r.handle) out.set(String(r.handle).toLowerCase(), r);
+    }
   } catch (e) {
     console.error("[discord search] crm", e.message);
   }
@@ -91,12 +107,14 @@ async function discordSearch(ns, raw, max = 200) {
     const tiktok = cleanHandle(k?.tiktok || dm?.tiktok);
     const r = tiktok ? crm.get(tiktok) : null;
     const km = k?.metrics || {};
-    const gmv30 = km.platformGmv ?? r?.platformGmv ?? null;
+    // A CRM that labels its creator GMV (Reacher: overall, no stated period) isn't counted as 30-day GMV.
+    const gmv30 = km.platformGmv ?? (r?.platformGmvLabel ? null : r?.platformGmv) ?? null;
+    const other = km.platformGmv == null && r?.platformGmvLabel && r.platformGmv != null ? { platformGmv: r.platformGmv, gmvLabel: r.platformGmvLabel } : {};
     return {
       id: m.id, source: "discord", name: m.name, user: m.user, avatar: k?.avatar || null,
       tiktok, level: k?.level ?? (r ? normalizeLevel(r.level, r.platformGmv) : null),
       followers: km.followers ?? r?.followers ?? null, gmv30, engagement: km.engagement ?? r?.engagement ?? null,
-      yourGmv: r?.gmv ?? null, niche: k?.niche || "", country: k?.country || "",
+      ...other, yourGmv: r?.gmv ?? null, niche: k?.niche || "", country: k?.country || "",
       categories: km.categories?.length ? km.categories : r?.categories ? String(r.categories).split(/\s*,\s*/).filter(Boolean) : [],
       roles: m.roles || [], joinedServer: m.joined || "", onKreo: Boolean(k), inServer: true,
       outreach: store.get(ns, "outreach/" + m.id) || null,
@@ -216,6 +234,7 @@ const countOf = (text) => {
 
 /** One page of TikTok creators as raw rows: { rows, more, total, live, shop }. Live through Cruva, or samples. */
 async function tiktokPage(ns, f, content, page, size = PAGE, withTotal = false) {
+  if (crmSource(ns) === "reacher") return reacherPage(ns, f, content, page, size);
   const key = cruvaKeyFor(ns);
   if (!key) {
     const s = sampleTiktok(f, content, page, size);
@@ -236,12 +255,30 @@ async function tiktokPage(ns, f, content, page, size = PAGE, withTotal = false) 
   }
 }
 
+/**
+ * One page from Reacher's creator search (/ai-search/creators), for a workspace on Reacher. Its GMV is the creator's
+ * overall TikTok GMV with no stated period, so it's labelled that way and never shown as 30-day GMV.
+ */
+async function reacherPage(ns, f, content, page, size) {
+  const shop = await shopOf(ns);
+  if (!shop) throw fail(409, "Your Reacher account has no TikTok Shop connected, so there's nothing to search from.", "no_shop");
+  try {
+    const s = await reacherSearch(reacherCaller(crmKeys.key(ns, "reacher")), shop.id, f, content, page, size);
+    return { ...s, rows: s.rows.map((r) => ({ ...r, platformGmv: r.gmv, gmvLabel: "TikTok GMV" })), live: true, shop };
+  } catch (e) {
+    console.error("[tiktok search] reacher", e.message);
+    if (e.status === 429) throw fail(429, e.message, "reacher_rate_limited");
+    throw fail(502, "Reacher's creator search didn't answer. Try again in a moment.", "reacher_error");
+  }
+}
+
 function tiktokCreator(ns, r, live, inServer) {
   const k = kreoByHandle(r.handle);
   const m = inServer.get(r.handle);
   return {
     id: "tt-" + r.handle, source: "tiktok", sample: !live, name: r.name, tiktok: r.handle, avatar: r.avatar,
     level: r.level ?? (r.gmv30 != null ? levelOf(r.gmv30) : null), followers: r.followers, gmv30: r.gmv30, engagement: r.engagement,
+    ...(r.gmvLabel ? { platformGmv: r.platformGmv, gmvLabel: r.gmvLabel } : {}),
     categories: r.categories, videos: r.videos, email: r.email,
     kreoId: k?.id || null, memberId: m?.id || null, inServer: Boolean(m), onKreo: Boolean(k),
     outreach: store.get(ns, "outreach/tt-" + r.handle) || (k && store.get(ns, "outreach/" + k.id)) || (m && store.get(ns, "outreach/" + m.id)) || null,
@@ -259,6 +296,7 @@ async function tiktokSearch(ns, body) {
   if (sortKey) creators.sort((a, b) => sortKey(b) - sortKey(a));
   return {
     creators, page, more, total: total ?? null, perPage: PAGE, filters: f, content, live, shop: shop?.name || null, region: shop?.region || null,
+    provider: crmSource(ns) === "reacher" ? "reacher" : live ? "cruva" : "sample", gmvLabel: crmSource(ns) === "reacher" ? "TikTok GMV" : "30-day GMV",
     note: f.countries.length ? `TikTok results come from your shop’s market${shop?.region ? ` (${shop.region.toUpperCase()})` : ""}; the country filter applies to Discord and KREO only.` : null,
   };
 }
@@ -270,7 +308,7 @@ const LIST_MAX = 5000; // creators one shortlist can hold
 /** What a shortlist keeps about a creator: enough to show the card and message them later. */
 const slim = (c) => Object.fromEntries(Object.entries({
   id: c.id, source: c.source, name: c.name, user: c.user, tiktok: c.tiktok, avatar: c.avatar, level: c.level, followers: c.followers,
-  gmv30: c.gmv30, engagement: c.engagement, yourGmv: c.yourGmv, niche: c.niche, country: c.country, categories: (c.categories || []).slice(0, 3),
+  gmv30: c.gmv30, platformGmv: c.platformGmv, gmvLabel: c.gmvLabel, engagement: c.engagement, yourGmv: c.yourGmv, niche: c.niche, country: c.country, categories: (c.categories || []).slice(0, 3),
   roles: (c.roles || []).slice(0, 3), email: c.email, sample: c.sample, kreoId: c.kreoId, memberId: c.memberId, inServer: c.inServer, onKreo: c.onKreo,
 }).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
 

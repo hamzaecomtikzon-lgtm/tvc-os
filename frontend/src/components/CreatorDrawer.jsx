@@ -1,14 +1,19 @@
 import { useApp } from "../context/app.js";
 import { useCreators } from "../hooks/useCommunity.js";
+import { useCruva } from "../hooks/useCruva.js";
 import { fmtDate, initials, int, rangeText } from "../lib/format.js";
 import { Drawer, Ico } from "./ui.jsx";
 import { creatorName, tiktokUrl } from "../lib/identity.js";
 
 /** Everything known about one creator: sales and contact details from the CRM, activity and DMs from Discord. */
 export default function CreatorDrawer() {
-  const { creator, openCreator, money, crmName, range, go, toast } = useApp();
-  const { rows } = useCreators();
-  const c = rows.find((r) => r.key === creator);
+  const { creator, openCreator, money, crmName, range, go, toast, shop } = useApp();
+  const { rows, rowOf } = useCreators();
+  const listed = rows.find((r) => r.key === creator);
+  // A creator opened from a later page of a big roster isn’t in the loaded list: look them up by handle.
+  const handle = !listed && typeof creator === "string" && creator.startsWith("c:") ? creator.slice(2) : "";
+  const look = useCruva("findCreators", { shop_id: shop?.id, date_from: range.from, date_to: range.to, handles: [handle] }, !!handle && !!shop);
+  const c = listed || (look.data?.[0] ? rowOf(look.data[0]) : null);
   const close = () => openCreator(null);
   if (!c) return null;
   const t = c.member?.thread;
