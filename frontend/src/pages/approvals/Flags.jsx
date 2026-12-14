@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "../../context/app.js";
 import { api } from "../../services/api.js";
 import { fmtTime } from "../../lib/format.js";
+import { brandCopy } from "../../lib/brand.js";
 import { Empty, Ico, Skel } from "../../components/ui.jsx";
 
 const RISK = { low: ["Low risk", "line"], medium: ["Medium risk", "warn"], high: ["High risk", "danger"], critical: ["Critical", "danger solid"] };
@@ -94,7 +95,7 @@ function Flag({ f, canEdit, decide, instruct }) {
         <p className="muted" style={{ fontSize: "var(--text-small)" }}>Discord ID {f.user.id} · #{f.channelName || "general chat"} · {fmtTime(f.createdAt)} · <a href={f.messageUrl} target="_blank" rel="noopener noreferrer">Open in Discord <Ico name="external" /></a></p>
         {f.relatedTo && <div className="hint" style={{ margin: "10px 0" }}><Ico name="chat" /><div><b>Same question as case #{f.relatedTo}.</b> No separate alert was posted: the answer given there can answer this member too.</div></div>}
         {f.releasedFrom && <div className="hint" style={{ margin: "10px 0" }}><Ico name="chat" /><div><b>Was waiting on case #{f.releasedFrom}.</b> That case was handled, so this member’s question is its own case again{f.suggestion ? ", with the answer sent there as the suggested reply" : ""}.</div></div>}
-        {f.alertError && <div className="hint warn" style={{ margin: "10px 0" }}><Ico name="shield" /><div><b>Not posted in the Moderator Chat.</b> {f.alertError} The case is safe here: handle it from this page.</div></div>}
+        {f.alertError && <div className="hint warn" style={{ margin: "10px 0" }}><Ico name="shield" /><div><b>Not posted in the Moderator Chat.</b> {brandCopy(f.alertError)} The case is safe here: handle it from this page.</div></div>}
         <blockquote className="flag-q">{f.content}</blockquote>
         <p style={{ fontSize: "var(--text-small)", marginTop: 10 }}><b>Why it was flagged:</b> {f.reason}</p>
         {f.actionHint && <p style={{ fontSize: "var(--text-small)", marginTop: 6 }}><b>Recommended action:</b> {f.actionHint}</p>}

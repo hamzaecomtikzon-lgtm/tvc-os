@@ -13,9 +13,9 @@ test("the saved choice is read, and anything unknown means System", () => {
   assert.equal(themePref(store("light")), "light");
   assert.equal(themePref(store("dark")), "dark");
   assert.equal(themePref(store("system")), "system");
-  assert.equal(themePref(store(null)), "system");
-  assert.equal(themePref(store("purple")), "system");
-  assert.equal(themePref(blocked), "system");
+  assert.equal(themePref(store(null)), "light");
+  assert.equal(themePref(store("purple")), "light");
+  assert.equal(themePref(blocked), "light");
 });
 
 test("System follows the device; Light and Dark ignore it", () => {
@@ -61,7 +61,7 @@ test("index.html's pre-paint script matches lib/theme.js", () => {
   }
 });
 
-test("the pre-paint script survives blocked storage", () => {
+test("the pre-paint script falls back to light when storage is blocked, even on a dark device", () => {
   const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const attrs = {};
@@ -71,5 +71,12 @@ test("the pre-paint script survives blocked storage", () => {
     matchMedia: () => ({ matches: true }),
     document: { documentElement: { setAttribute: (k, v) => (attrs[k] = v) }, querySelector: () => ({ setAttribute() {} }) },
   });
-  assert.equal(attrs["data-theme"], "dark");
+  assert.equal(attrs["data-theme"], "light");
+});
+
+test("first visit is light on a dark device; a saved choice is never overridden", () => {
+  assert.equal(resolveTheme(themePref(store(null)), true), "light");
+  assert.equal(resolveTheme(themePref(store("dark")), false), "dark");
+  assert.equal(resolveTheme(themePref(store("system")), true), "dark");
+  assert.equal(resolveTheme(themePref(store("light")), true), "light");
 });

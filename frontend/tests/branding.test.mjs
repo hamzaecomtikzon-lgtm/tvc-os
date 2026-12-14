@@ -97,3 +97,22 @@ test("platform copy from the backend is shown with the current name, other value
   assert.equal(brandCopy("KREOS fans"), "KREOS fans", "whole words only");
   assert.equal(brandCopy(undefined), undefined);
 });
+
+test("backend messages: product copy is renamed, the Discord bot and identifiers are not", () => {
+  assert.equal(brandCopy("That person already has a Kreo account."), "That person already has a circl account.");
+  assert.equal(brandCopy("This bot is already connected to another KREO workspace."), "This bot is already connected to another circl workspace.");
+  assert.equal(brandCopy("KREO doesn’t know the app’s address. Set KREO_APP_URL on the backend."), "circl doesn’t know the app’s address. Set KREO_APP_URL on the backend.");
+  assert.equal(brandCopy("AI creator search (Discord, KREO, TikTok)"), "AI creator search (Discord, circl, TikTok)");
+  for (const bot of [
+    "Message KREO “join” on Discord to get a new one.",
+    "If that’s yours, message KREO on Discord.",
+    "Delivered to Sam’s DMs from KREO.",
+    "turned off DMs from server members (or blocked KREO).",
+    "KREO isn’t in that server.",
+    "That person isn’t in this server, so KREO can’t message them.",
+    "Discord is limiting how fast KREO can open new DMs.",
+    "That’s the KREO platform bot.",
+    "The KREO bot token isn’t set. Add KREO_DISCORD_BOT_TOKEN to the backend’s environment.",
+    "KREO sent your message to Sam, so they can only reply to KREO for now.",
+  ]) assert.equal(brandCopy(bot), bot);
+});

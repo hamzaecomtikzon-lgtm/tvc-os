@@ -4,7 +4,7 @@ import { useApp } from "../../context/app.js";
 import { api } from "../../services/api.js";
 import { Dialog, Ico } from "../../components/ui.jsx";
 import { useEuka } from "../../components/EukaConnect.jsx";
-import { BRAND } from "../../lib/brand.js";
+import { BRAND, brandCopy } from "../../lib/brand.js";
 
 /** How a message can reach this creator: [{ key, path, body, icon, label, about }], best first. */
 function routesFor(c, server, euka) {
@@ -67,7 +67,7 @@ function MessageDialog({ c, onClose, onSent }) {
           <small>Be specific: what you’d like them to make, and what they get (free sample, commission, a flat fee). One message every few days per creator.</small>
         </label>
       )}
-      {out && <p className={"kb-result " + (out.ok ? "ok" : "bad")} role="status"><Ico name={out.ok ? "check" : "x"} />{out.result}</p>}
+      {out && <p className={"kb-result " + (out.ok ? "ok" : "bad")} role="status"><Ico name={out.ok ? "check" : "x"} />{brandCopy(out.result)}</p>}
     </Dialog>
   );
 }

@@ -9,7 +9,7 @@ import { END_REASON, Pill, cycleText, day, limitText, money, per, subStatus, use
 import { ModeSwitch, demoView, useDemoMode, usePlanActions } from "../../components/billing/actions.jsx";
 import { COUNTRIES } from "../../components/billing/Checkout.jsx";
 import { PaymentHistory } from "../../components/billing/History.jsx";
-import { BRAND } from "../../lib/brand.js";
+import { BRAND, brandCopy } from "../../lib/brand.js";
 
 const ENTITLED = ["trialing", "active", "past_due"];
 
@@ -121,7 +121,7 @@ export function Billing() {
       <section className="card2">
         <div className="h"><h3>Included in {plan?.name || v.effective.name}</h3></div>
         <ul className="bl-feats">
-          {v.features.map((f) => <li key={f.key} className={f.included ? "on" : ""}><Ico name={f.included ? "check" : "x"} />{f.label}</li>)}
+          {v.features.map((f) => <li key={f.key} className={f.included ? "on" : ""}><Ico name={f.included ? "check" : "x"} />{brandCopy(f.label)}</li>)}
         </ul>
       </section>
 

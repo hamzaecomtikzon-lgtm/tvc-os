@@ -9,6 +9,7 @@ import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { Dialog, Empty, Ico, Skel } from "./ui.jsx";
 import { money } from "./billing/common.jsx";
+import { brandCopy } from "../lib/brand.js";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const EVENT = { processed: "good", ignored: "line", unmatched: "rose", failed: "rose", received: "line" };
@@ -127,7 +128,7 @@ export default function PaymentIntegrations() {
           {st.checklist.map((c) => (
             <li key={c.key} className={c.done ? "ok" : c.partial ? "part" : ""}>
               <span className="kb-ck"><Ico name={c.done ? "check" : c.done === null ? "help" : "x"} /></span>
-              <span>{c.label}{c.key === "verify" && verified && <small>{verified.ok ? " · passed just now" : " · failed"}</small>}</span>
+              <span>{brandCopy(c.label)}{c.key === "verify" && verified && <small>{verified.ok ? " · passed just now" : " · failed"}</small>}</span>
             </li>
           ))}
         </ol>

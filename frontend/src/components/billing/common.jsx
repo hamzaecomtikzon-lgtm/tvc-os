@@ -126,7 +126,7 @@ export function Compare({ data }) {
           ))}
           <tr className="bl-sec"><td colSpan={plans.length + 1}>Features</td></tr>
           {features.map((f) => (
-            <tr key={f.key}><td>{f.label}</td>{plans.map((p) => <td key={p.key}>{p.features[f.key] ? <Ico name="check" /> : <span className="muted">—</span>}</td>)}</tr>
+            <tr key={f.key}><td>{brandCopy(f.label)}</td>{plans.map((p) => <td key={p.key}>{p.features[f.key] ? <Ico name="check" /> : <span className="muted">—</span>}</td>)}</tr>
           ))}
         </tbody>
       </table>

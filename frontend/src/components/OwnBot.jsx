@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context/app.js";
 import { api } from "../services/api.js";
 import { Dialog, Ico } from "./ui.jsx";
-import { BRAND } from "../lib/brand.js";
+import { BRAND, brandCopy } from "../lib/brand.js";
 
 const PORTAL = "https://discord.com/developers/applications";
 export const NO_BOT = "Connect your Discord bot in Settings → Bot & server to continue.";
@@ -137,7 +137,7 @@ export function OwnBotCard() {
       <div className="h"><h3>Discord bot</h3><p>Your own bot: creators get every DM, post and reply from it, with its name and picture.</p></div>
       {!info.own ? (
         <>
-          <div className="hint warn"><Ico name="shield" /><div>{info.error || NO_BOT} Until then, Discord messages, welcomes and scheduled posts are paused. Everything else in {BRAND} keeps working.</div></div>
+          <div className="hint warn"><Ico name="shield" /><div>{brandCopy(info.error) || NO_BOT} Until then, Discord messages, welcomes and scheduled posts are paused. Everything else in {BRAND} keeps working.</div></div>
           {isAdmin ? (
             <>
               <BotSteps />

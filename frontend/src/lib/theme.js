@@ -12,11 +12,12 @@ const media = () => (typeof matchMedia === "function" ? matchMedia("(prefers-col
 
 let memory = null; // the choice for this visit when storage is blocked
 
-/** The saved choice: "light", "dark" or "system" (the default, and the answer for anything unknown). */
+/** The saved choice: "light", "dark" or "system". Light is the default: a first visit (nothing saved),
+    an unknown value or blocked storage all give "light", whatever the device theme. A saved choice is kept. */
 export function themePref(storage = globalThis.localStorage) {
   let v = memory;
   try { v = storage?.getItem(THEME_KEY) ?? memory; } catch { /* storage blocked */ }
-  return THEMES.includes(v) ? v : "system";
+  return THEMES.includes(v) ? v : "light";
 }
 
 /** The theme to show: a choice of "system" follows the operating system. */

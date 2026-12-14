@@ -5,7 +5,7 @@ import { useEuka } from "../../components/EukaConnect.jsx";
 import { DiscordMark, KreoMark, TikTokMark } from "./marks.jsx";
 import { STATUS, FOUND } from "./constants.js";
 import { compact, usd, country } from "./format.js";
-import { BRAND } from "../../lib/brand.js";
+import { BRAND, brandCopy } from "../../lib/brand.js";
 
 /** One line above the results: what this source searched and anything to fix. */
 function SourceInfo({ src, data, go }) {
@@ -13,13 +13,13 @@ function SourceInfo({ src, data, go }) {
   if (src === "discord") {
     if (data.setup) return <p className="cs-info warn"><Ico name="server" /><span>{data.setup}</span></p>;
     return (
-      <p className="cs-info"><DiscordMark /><span><b>{data.members}</b> {data.members === 1 ? "person" : "people"} in <b>{data.server || "your server"}</b> · {data.linked} linked to TikTok. People without a linked TikTok only match name searches.{data.note ? " " + data.note : ""}</span></p>
+      <p className="cs-info"><DiscordMark /><span><b>{data.members}</b> {data.members === 1 ? "person" : "people"} in <b>{data.server || "your server"}</b> · {data.linked} linked to TikTok. People without a linked TikTok only match name searches.{data.note ? " " + brandCopy(data.note) : ""}</span></p>
     );
   }
   if (src === "tiktok") {
     const sender = euka.on ? <>Messages go out as TikTok Shop DMs through <b>Euka</b> ({euka.conn.brandName}).</> : data.live ? "Messages go out as TikTok Shop DMs from that shop." : null;
     return data.live
-      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + data.note : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
+      ? <p className="cs-info"><TikTokMark /><span>Searching all of TikTok Shop through Cruva{data.shop ? <>, from <b>{data.shop}</b>{data.region ? ` (${data.region.toUpperCase()})` : ""}</> : ""}. {sender}{data.note ? " " + brandCopy(data.note) : ""}</span>{!euka.on && <button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="send" />Send DMs with Euka</button>}</p>
       : <p className="cs-info warn"><TikTokMark /><span><b>Sample TikTok creators.</b> Connect Cruva to search every creator on TikTok Shop.{euka.on ? <> DMs will go out through Euka ({euka.conn.brandName}).</> : " Connect Euka to send them TikTok Shop DMs."}</span><button className="btn sm" type="button" onClick={() => go("workspace", { set: "crm" })}><Ico name="plug" />Connect</button></p>;
   }
   return !data.real && data.creators.length ? <p className="cs-info"><KreoMark /><span>No real creators match yet: these are sample creators, so you can see how search works. Real creators appear as they join {BRAND}.</span></p> : null;
